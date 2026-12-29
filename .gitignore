@@ -1,0 +1,15 @@
+cache/
+data/
+history/
+__pycache__/
+state-*.json
+!state.example.json
+last-widget-*.txt
+*.wav
+*.mp3
+*-card.html
+chunks.json
+bin/
+models/*
+!models/.gitkeep
+.venv
