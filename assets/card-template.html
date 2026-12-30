@@ -1589,9 +1589,11 @@
       link.textContent = '右クリックで保存';
       closeBtn.textContent = '閉じる';
       if (saveUrl) { URL.revokeObjectURL(saveUrl); saveUrl = ''; }
+      saveBlobCache = null;
       link.removeAttribute('href');
     }
     async function openMenu() {
+      if (webSpeechVoice) return;
       var urls = saveUrls();
       var blob = null;
       if (urls) blob = saveBlob(urls);
