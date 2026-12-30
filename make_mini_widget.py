@@ -8,13 +8,13 @@ ROOT = Path(__file__).resolve().parent
 TEMPLATE = ROOT / "assets/card-template.html"
 
 def mp3_data_url(wav, speed, bitrate):
-    tag = f"s{speed:g}g-1b{bitrate}"
+    tag = f"s{speed:g}g-1b{bitrate}i0"
     mp3 = wav.with_name(wav.stem + "." + tag + ".mp3")
     if not mp3.exists():
         cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(wav), "-ac", "1"]
         if abs(speed - 1) > 0.001:
             cmd += ["-af", f"atempo={speed:g}"]
-        cmd += ["-codec:a", "libmp3lame", "-b:a", f"{bitrate}k", str(mp3)]
+        cmd += ["-codec:a", "libmp3lame", "-b:a", f"{bitrate}k", "-write_id3v1", "0", "-id3v2_version", "0", str(mp3)]
         subprocess.run(cmd, check=True)
     return "data:audio/mpeg;base64," + base64.b64encode(mp3.read_bytes()).decode()
 
