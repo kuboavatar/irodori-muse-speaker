@@ -139,6 +139,13 @@ python3 make_ultra.py --text-file reply.txt --speaker 10 --out card.html --histo
 実機確認後に反映した。
 ストリーム版（irodori-muse-speaker-stream）にも同じ直しを入れた。
 
+### 2026-12-31 同梱Ultraに保存メニューを移す
+
+単体版Ultra（muse-ultra-mini-player）に入った声の保存（時間表示タップで
+保存メニュー、環境に合う出口だけを出す）と、結合MP3へID3タグを
+混ぜない直しを、同梱Ultraの型と `make_ultra.py` にも移した。
+ストリーム版にも同じ直しを入れた。
+
 ## ライセンス
 
 コード、カードの型、文書は MIT License です（著作権者: KuboAvatar）。詳しくは [LICENSE](LICENSE) を参照してください。
