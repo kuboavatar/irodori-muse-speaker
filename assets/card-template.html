@@ -230,16 +230,21 @@
 <script>
 (function () {
   var mem = {};
+  // ホスト側ストアは上書き前に退避して委譲する（自分自身を呼ぶ自己再帰の防止）。
+  // ホスト側ストアが無い環境では mem のみで動く。
+  var hostStore = window.__snapStore || null;
+  var hostPrefix = hostStore && hostStore.__mpWrapped ? '' : 'mp:';
   window.__snapStore = {
+    __mpWrapped: true,
     getItem: function (k) {
-      try { var v = window.window.__snapStore.getItem('mp:' + k); if (v !== null) return v; } catch (_) {}
+      try { if (hostStore) { var v = hostStore.getItem(hostPrefix + k); if (v !== null) return v; } } catch (_) {}
       return Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null;
     },
     setItem: function (k, v) {
       mem[k] = String(v);
-      try { window.window.__snapStore.setItem('mp:' + k, String(v)); } catch (_) {}
+      try { if (hostStore) hostStore.setItem(hostPrefix + k, String(v)); } catch (_) {}
     },
-    removeItem: function (k) { delete mem[k]; try { window.window.__snapStore.removeItem('mp:' + k); } catch (_) {} }
+    removeItem: function (k) { delete mem[k]; try { if (hostStore) hostStore.removeItem(hostPrefix + k); } catch (_) {} }
   };
   var HISTORY_ID = __HISTORY_ID__;
   function claimLatest() {
@@ -293,12 +298,26 @@
           var alreadyPlayed = !!durable.played ||
             window.__snapStore.getItem('played') === HISTORY_ID;
           if (autoOn() && isLatest && !alreadyPlayed) {
-            try { window.hatchWidget.setState(Object.assign({}, durable,
-              { played: true, historyId: HISTORY_ID, auto: autoOn(), mode: mode })); } catch (_) {}
-            window.__snapStore.setItem('played', HISTORY_ID);
-            setTimeout(function () {
+            // played は再生開始に成功してから記録する。先に消費すると、
+            // 自動再生が弾かれたりボタンが無効だったりしたときに
+            // 鳴っていないのに再生済み扱いになり、二度と自動再生しない。
+            var marked = false;
+            function markPlayed() {
+              if (marked) return;
+              marked = true;
+              try { window.hatchWidget.setState(Object.assign({}, durable, knownState,
+                { played: true, historyId: HISTORY_ID, auto: autoOn(), mode: mode })); } catch (_) {}
+              window.__snapStore.setItem('played', HISTORY_ID);
+            }
+            window.__mpMarkPlayed = markPlayed;
+            var playerEl = document.getElementById('player');
+            if (playerEl) playerEl.addEventListener('playing', markPlayed, { once: true });
+            var tries = 0;
+            setTimeout(function tryAutoplay() {
               var b = document.getElementById('play-btn');
-              if (b) b.click();
+              if (b && !b.disabled) { b.click(); return; }
+              // ボタンが無効な間は消費せず、少し待って再試行する
+              if (++tries <= 10) setTimeout(tryAutoplay, 500);
             }, 400);
           }
         }
@@ -515,6 +534,7 @@
       if (continuous) ensurePolling();
       setPlayingUi(true);
       $('st-meta').textContent = '🌐 再生中';
+      u.onstart = () => { try { if (window.__mpMarkPlayed) window.__mpMarkPlayed(); } catch (_) {} };
       u.onend = () => {
         if (myGen === playGen) {
           isPlayingAudio = false;
