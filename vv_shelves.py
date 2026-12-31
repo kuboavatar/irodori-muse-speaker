@@ -36,6 +36,8 @@ def styles():
     mapping = _load("vv-mapping.json", {})
     out = []
     for shelf in cfg.get("shelves", []):
+        if shelf.get("hidden"):  # 一覧に出さない（生成は可。engines.jsonで切替）
+            continue
         try:
             data = _get_json(shelf["url"] + "/speakers")
             saved[shelf["name"]] = data
@@ -51,6 +53,8 @@ def styles():
                             "speaker_name": sp["name"], "style_name": st["name"],
                             "engine_name": shelf["label"]})
     for shelf in cfg.get("mapping_shelves", []):
+        if shelf.get("hidden"):
+            continue
         entries = _mapping_entries(shelf, mapping)
         for our_id, info in entries.items():
             out.append({"id": int(our_id), "speaker_name": info["speaker_name"],
