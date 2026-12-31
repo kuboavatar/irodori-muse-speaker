@@ -128,6 +128,23 @@
           "50036"
         ]
       }
+    },
+    {
+      "name": "aivis_cloud",
+      "label": "AivisCloud",
+      "base": 650000,
+      "url": "http://127.0.0.1:50037",
+      "id_offset": 0,
+      "start": {
+        "cwd": ".",
+        "cmd": [
+          "python3",
+          "tts_bridges.py",
+          "aivis_cloud",
+          "--port",
+          "50037"
+        ]
+      }
     }
   ],
   "mapping_shelves": [

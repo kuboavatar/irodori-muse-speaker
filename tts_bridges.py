@@ -7,6 +7,7 @@
   python3 tts_bridges.py piper_plus --port 50036  # PIPER_PLUS_BIN, PIPER_PLUS_VOICES(JSON: name,model[,speaker])
   python3 tts_bridges.py kokoro --port 50034      # kokoro/misaki[ja] 導入済み環境で。KOKORO_VOICES(JSON: name,voice)
   python3 tts_bridges.py sbv2 --port 50035        # SBV2_URL(既定 http://127.0.0.1:5000)
+  python3 tts_bridges.py aivis_cloud --port 50037 # AIVIS_API_KEY必須。AIVIS_CLOUD_VOICES(JSON: name,model_uuid[,speaker_uuid,style_id])
 --stub は配線確認用テスト音。
 """
 import argparse, io, json, math, os, struct, subprocess, tempfile, urllib.request, wave
@@ -15,7 +16,7 @@ from urllib.parse import urlparse, parse_qs, quote
 
 KIND = "openjtalk"; STUB = False
 def voices():
-    key = {"openjtalk":"OPENJTALK_VOICES","piper":"PIPER_VOICES","piper_plus":"PIPER_PLUS_VOICES","kokoro":"KOKORO_VOICES"}.get(KIND)
+    key = {"openjtalk":"OPENJTALK_VOICES","piper":"PIPER_VOICES","piper_plus":"PIPER_PLUS_VOICES","kokoro":"KOKORO_VOICES","aivis_cloud":"AIVIS_CLOUD_VOICES"}.get(KIND)
     if KIND == "sbv2":
         try:
             with urllib.request.urlopen(os.environ.get("SBV2_URL","http://127.0.0.1:5000")+"/models/info", timeout=3) as r:
@@ -29,7 +30,7 @@ def voices():
         except Exception:
             return [{"name":"Style-Bert-VITS2","model_id":0,"style":"ノーマル","style_id":0}]
     default = {"openjtalk":'[{"name":"OpenJTalk"}]',"piper":'[{"name":"Piper"}]',"piper_plus":'[{"name":"piper-plus"}]',
-               "kokoro":'[{"name":"Kokoro jf_alpha","voice":"jf_alpha"}]'}[KIND]
+               "kokoro":'[{"name":"Kokoro jf_alpha","voice":"jf_alpha"}]',"aivis_cloud":'[{"name":"AivisCloud こはく","model_uuid":"22e8ed77-94fe-4ef2-871f-a86f94e9a579"}]'}[KIND]
     return json.loads(os.environ.get(key, default))
 
 def stub_wav():
@@ -76,6 +77,16 @@ def synth(text, v):
         q=(f"text={quote(text)}&model_id={v.get('model_id',0)}"
            f"&speaker_id=0&style={quote(v.get('style','ノーマル'))}&style_weight=1.0")
         with urllib.request.urlopen(base+"/voice?"+q, timeout=120) as r: return r.read()
+    if KIND == "aivis_cloud":
+        key=os.environ.get("AIVIS_API_KEY","")
+        if not key: raise RuntimeError("AIVIS_API_KEY を環境変数に入れてください（鍵はファイルへ書かない）")
+        payload={"model_uuid":v.get("model_uuid") or os.environ.get("AIVIS_MODEL_UUID",""),"text":text,"output_format":"wav"}
+        if not payload["model_uuid"]: raise RuntimeError("model_uuid を指定してください")
+        for k in ("speaker_uuid","style_id"):
+            if v.get(k) is not None: payload[k]=v[k]
+        req=urllib.request.Request("https://api.aivis-project.com/v1/tts/synthesize",
+            data=json.dumps(payload).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"})
+        with urllib.request.urlopen(req,timeout=120) as r: return r.read()
     raise RuntimeError(KIND)
 
 class H(BaseHTTPRequestHandler):
@@ -111,7 +122,7 @@ class H(BaseHTTPRequestHandler):
         else: self._json({"detail":"not found"},404)
 
 if __name__=="__main__":
-    ap=argparse.ArgumentParser();ap.add_argument("kind",choices=["openjtalk","piper","piper_plus","kokoro","sbv2"])
+    ap=argparse.ArgumentParser();ap.add_argument("kind",choices=["openjtalk","piper","piper_plus","kokoro","sbv2","aivis_cloud"])
     ap.add_argument("--port",type=int,default=50030);ap.add_argument("--stub",action="store_true")
     a=ap.parse_args();KIND=a.kind;STUB=a.stub
     print(f"{KIND} bridge on 127.0.0.1:{a.port} stub={STUB}")
