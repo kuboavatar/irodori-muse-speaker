@@ -356,6 +356,7 @@
           if (typeof args.gapMs === 'number') patch.gapMs = args.gapMs;
           if ('fixedSpeaker' in args) patch.fixedSpeaker = args.fixedSpeaker;
           if (typeof args.skin === 'string') patch.skin = args.skin;
+          if (!('speakerId' in patch) && !('fixedSpeaker' in patch)) patch.speakerId = curSpeaker;
           if (Object.keys(patch).length) window.hatchWidget.setState(Object.assign({}, d2, knownState, patch));
         } catch (_) {}
         return result({ ok: true });
@@ -481,6 +482,7 @@
       og.appendChild(opt);
     }
     sel.appendChild(og);
+    if (webSpeechVoice) sel.value = `ws:${webSpeechVoice}`;
   }
 
   function stripIrodoriTags(t) {
