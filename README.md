@@ -235,6 +235,15 @@ python3 make_ultra.py --text-file reply.txt --speaker 10 --out card.html --histo
 - 指示: 手順を省いたら生成が止まる形にし、直前カードのIDは `last-widget-<chat>.txt` に残す。
 - 結果: `make_reply.py` は `MINI_PANEL_WIDGET_STATE` が無いと止まり、有れば話者等を状態へ写して生成する。WebSpeechの声名も `ws:<名前>` として状態に残り、次のカードへ引き継がれることを実機で確認した。
 
+### 2026-12-31 AivisCloud受け口と棚の非表示
+
+- AivisCloud（650000台）の受け口を追加。鍵は環境変数か安全な保管庫で渡し、
+  話者はモデルUUIDを並べるだけで名前を自動取得して一覧に入る。
+  生成は直列化し、失敗時は少し待って再試行する。
+- 棚の `hidden` 属性を全棚に明示（既定 `false`）。`true` の棚は話者一覧に
+  「（非表示）」のラベルだけ残り、設定と生成機能は残る。
+  既定ではどの棚も隠れていない。
+
 ## ライセンス
 
 コード、カードの型、文書は MIT License です（著作権者: KuboAvatar）。詳しくは [LICENSE](LICENSE) を参照してください。
