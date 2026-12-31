@@ -7,7 +7,7 @@
   python3 tts_bridges.py piper_plus --port 50036  # PIPER_PLUS_BIN, PIPER_PLUS_VOICES(JSON: name,model[,speaker])
   python3 tts_bridges.py kokoro --port 50034      # kokoro/misaki[ja] 導入済み環境で。KOKORO_VOICES(JSON: name,voice)
   python3 tts_bridges.py sbv2 --port 50035        # SBV2_URL(既定 http://127.0.0.1:5000)
-  python3 tts_bridges.py aivis_cloud --port 50037 # AIVIS_API_KEY必須。AIVIS_CLOUD_VOICES(JSON: name,model_uuid[,speaker_uuid,style_id])
+  python3 tts_bridges.py aivis_cloud --port 50037 # AIVIS_API_KEY必須。AIVIS_CLOUD_VOICES(JSON: model_uuid[,name,speaker_uuid,style_id]。name省略時はモデル名を自動取得)
 --stub は配線確認用テスト音。
 """
 import argparse, io, json, math, os, struct, subprocess, tempfile, threading, time, urllib.error, urllib.request, wave
@@ -32,7 +32,26 @@ def voices():
             return [{"name":"Style-Bert-VITS2","model_id":0,"style":"ノーマル","style_id":0}]
     default = {"openjtalk":'[{"name":"OpenJTalk"}]',"piper":'[{"name":"Piper"}]',"piper_plus":'[{"name":"piper-plus"}]',
                "kokoro":'[{"name":"Kokoro jf_alpha","voice":"jf_alpha"}]',"aivis_cloud":'[{"name":"AivisCloud こはく","model_uuid":"22e8ed77-94fe-4ef2-871f-a86f94e9a579"}]'}[KIND]
-    return json.loads(os.environ.get(key, default))
+    out=json.loads(os.environ.get(key, default))
+    if KIND=="aivis_cloud":
+        for v in out:
+            if not v.get("name") and v.get("model_uuid"):
+                v["name"]="AivisCloud "+_aivis_model_name(v["model_uuid"])
+    return out
+
+def _aivis_model_name(uuid):
+    try:
+        req=urllib.request.Request("https://api.aivis-project.com/v1/aivm-models/"+uuid)
+        k=os.environ.get("AIVIS_API_KEY","")
+        if k: req.add_header("Authorization","Bearer "+k)
+        else:
+            import sys; sys.path.insert(0,"/opt/muse/skills/custom-connector-setup/bin")
+            from dynamic_credentials import add_surrogate_to_request
+            add_surrogate_to_request(req,"custom.aivis-cloud",allowed_hosts=["api.aivis-project.com"])
+        with urllib.request.urlopen(req,timeout=15) as r:
+            return json.loads(r.read()).get("name") or uuid
+    except Exception:
+        return uuid
 
 def stub_wav():
     buf=io.BytesIO()
