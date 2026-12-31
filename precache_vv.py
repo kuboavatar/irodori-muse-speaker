@@ -61,6 +61,48 @@ def synthesize(api, text, speaker_id):
         return r.read()
 
 
+
+ENGINE_BINARIES = {
+    "voicevox": ["run", "voicevox_engine", "VOICEVOX"],
+    "nemo": ["run", "voicevox_nemo_engine"],
+    "sharevox": ["run", "sharevox_engine", "SHAREVOX"],
+    "coeiroink_v1": ["engine", "coeiroink_engine"],
+    "coeiroink_v2": ["engine", "coeiroink_engine"],
+    "aivis": ["AivisSpeech-Engine", "run", "aivisspeech_engine"],
+    "itvoice": ["run", "itvoice_engine"],
+}
+
+def find_engine_start(shelf):
+    """よくある置き場所からエンジン本体を探し、見つかれば start を返す。"""
+    import os
+    names = ENGINE_BINARIES.get(shelf["name"])
+    if not names:
+        return None
+    home = pathlib.Path.home()
+    roots = [pathlib.Path(__file__).resolve().parent, home / "workspace",
+             home, home / ".local" / "share", pathlib.Path("/opt")]
+    keywords = {"voicevox": "voicevox", "nemo": "nemo", "sharevox": "sharevox",
+                "coeiroink_v1": "coeiroink", "coeiroink_v2": "coeiroink",
+                "aivis": "aivis", "itvoice": "itvoice"}
+    kw = keywords.get(shelf["name"], shelf["name"])
+    skip = {"node_modules", ".git", "history", "cache", "blobs", "__pycache__"}
+    seen = set()
+    for root in roots:
+        if not root.exists() or root in seen:
+            continue
+        seen.add(root)
+        for dirpath, dirnames, filenames in os.walk(root):
+            depth = len(pathlib.Path(dirpath).relative_to(root).parts) if dirpath != str(root) else 0
+            dirnames[:] = [d for d in dirnames if d not in skip and not d.startswith(".")]
+            if depth >= 5:
+                dirnames[:] = []
+            for fn in filenames:
+                if fn in names:
+                    path = pathlib.Path(dirpath) / fn
+                    if kw in str(path).lower():
+                        return {"cwd": str(path.parent), "cmd": [str(path)]}
+    return None
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--text-file", type=pathlib.Path, required=True)
@@ -100,11 +142,13 @@ def main():
     try:
         version = version_of()
     except Exception as e:
-        start = shelf.get("start")
+        start = shelf.get("start") or find_engine_start(shelf)
         if not start:
             raise SystemExit(
                 f"{shelf['label']}エンジンに繋がりません（{api}）: {e}\n"
-                "エンジンを起動するか、engines.json の住所を直してください。")
+                "よくある置き場所を探しましたが本体が見つかりません。"
+                "Museへ: エンジンの置き場所を探すか入れて、engines.json の"
+                "この棚に start（cwd と cmd）を書いてから再実行してください。")
         import subprocess
         cwd = pathlib.Path(start["cwd"]).expanduser()
         if not cwd.is_absolute(): cwd = pathlib.Path(__file__).resolve().parent / cwd
