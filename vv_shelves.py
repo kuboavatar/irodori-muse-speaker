@@ -66,6 +66,9 @@ def styles():
             out.append({"id": int(our_id), "speaker_name": info["speaker_name"],
                         "style_name": info["style_name"],
                         "engine_name": shelf["label"]})
+    if cfg.get("_hide_webspeech"):
+        out.append({"id": -1, "speaker_name": "（非表示）", "style_name": "",
+                    "engine_name": "Web Speech", "disabled": True})
     (ROOT / "vv-mapping.json").write_text(
         json.dumps(mapping, ensure_ascii=False, indent=1), encoding="utf-8")
     return out

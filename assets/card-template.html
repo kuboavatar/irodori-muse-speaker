@@ -484,6 +484,7 @@
     const old = sel.querySelector('optgroup[data-ws="1"]');
     if (old) old.remove();
     if (isCodexClient) return;
+    if (typeof STYLES !== 'undefined' && (window.__mpStyles||STYLES).some(function(x){return x.disabled && x.engine_name==='Web Speech';})) return;
     const list = getWebSpeechVoices();
     if (!list.length) return;
     const og = document.createElement('optgroup');
@@ -669,6 +670,7 @@
       }
       const sel = $('sp-sel');
       const groups = {};
+      window.__mpStyles = snap.styles;
       for (const st of snap.styles) {
         const g = st.engine_name || 'Irodori-TTS v5';
         if (!groups[g]) groups[g] = [];

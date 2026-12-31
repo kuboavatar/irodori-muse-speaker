@@ -236,3 +236,5 @@ python3 make_ultra.py --text-file history/<chat>/<履歴ID>-reply.txt \
 2. そのカードを `widget.state` で読み、状態のJSONを得る
 3. `MINI_PANEL_WIDGET_STATE='<JSON>'` を付けて `make_reply.py` を呼ぶ。付け忘れると生成は止まる。直前カードが無い初回だけ `'{}'` で通す
 4. 新しいカードを提示したら、そのIDを `last-widget-<chat>.txt` へ上書きする
+
+- 話者棚は既定で全部表示。ユーザーが「隠して」「非表示で」と言ったときだけ、`engines.json` の該当棚に `"hidden": true` をセットする（ラベルだけ残る）。戻すときは消す。

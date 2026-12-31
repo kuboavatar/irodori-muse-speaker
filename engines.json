@@ -5,28 +5,32 @@
       "label": "VOICEVOX",
       "base": 500000,
       "url": "http://127.0.0.1:50021",
-      "id_offset": 0
+      "id_offset": 0,
+      "hidden": false
     },
     {
       "name": "nemo",
       "label": "VOICEVOX Nemo",
       "base": 520000,
       "url": "http://127.0.0.1:50121",
-      "id_offset": 10000
+      "id_offset": 10000,
+      "hidden": false
     },
     {
       "name": "sharevox",
       "label": "SHAREVOX",
       "base": 530000,
       "url": "http://127.0.0.1:50025",
-      "id_offset": 0
+      "id_offset": 0,
+      "hidden": false
     },
     {
       "name": "itvoice",
       "label": "ITVOICE",
       "base": 560000,
       "url": "http://127.0.0.1:49540",
-      "id_offset": 0
+      "id_offset": 0,
+      "hidden": false
     },
     {
       "name": "aquestalk",
@@ -42,7 +46,8 @@
           "--port",
           "50029"
         ]
-      }
+      },
+      "hidden": false
     },
     {
       "name": "openjtalk",
@@ -59,7 +64,8 @@
           "--port",
           "50030"
         ]
-      }
+      },
+      "hidden": false
     },
     {
       "name": "piper",
@@ -76,7 +82,8 @@
           "--port",
           "50033"
         ]
-      }
+      },
+      "hidden": false
     },
     {
       "name": "kokoro",
@@ -93,7 +100,8 @@
           "--port",
           "50034"
         ]
-      }
+      },
+      "hidden": false
     },
     {
       "name": "sbv2",
@@ -110,7 +118,8 @@
           "--port",
           "50035"
         ]
-      }
+      },
+      "hidden": false
     },
     {
       "name": "piper_plus",
@@ -127,7 +136,8 @@
           "--port",
           "50036"
         ]
-      }
+      },
+      "hidden": false
     },
     {
       "name": "aivis_cloud",
@@ -144,7 +154,8 @@
           "--port",
           "50037"
         ]
-      }
+      },
+      "hidden": false
     }
   ],
   "mapping_shelves": [
@@ -153,14 +164,16 @@
       "label": "AivisSpeech",
       "base": 570000,
       "url": "http://127.0.0.1:10101",
-      "note": "対応表方式・未実装"
+      "note": "対応表方式・未実装",
+      "hidden": false
     },
     {
       "name": "coeiroink_v2",
       "label": "COEIROINK v2",
       "base": 580000,
       "url": "http://127.0.0.1:50032",
-      "note": "対応表方式・独自API・未実装"
+      "note": "対応表方式・独自API・未実装",
+      "hidden": false
     }
   ]
 }
