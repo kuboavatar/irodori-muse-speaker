@@ -10,7 +10,8 @@
   python3 tts_bridges.py aivis_cloud --port 50037 # AIVIS_API_KEY必須。AIVIS_CLOUD_VOICES(JSON: name,model_uuid[,speaker_uuid,style_id])
 --stub は配線確認用テスト音。
 """
-import argparse, io, json, math, os, struct, subprocess, tempfile, urllib.request, wave
+import argparse, io, json, math, os, struct, subprocess, tempfile, threading, time, urllib.error, urllib.request, wave
+_CLOUD_LOCK=threading.Lock()
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlparse, parse_qs, quote
 
@@ -95,7 +96,13 @@ def synth(text, v):
                 add_surrogate_to_request(req,"custom.aivis-cloud",allowed_hosts=["api.aivis-project.com"])
             except Exception as e:
                 raise RuntimeError("AIVIS_API_KEY を環境変数に入れてください（鍵はファイルへ書かない）") from e
-        with urllib.request.urlopen(req,timeout=120) as r: return r.read()
+        with _CLOUD_LOCK:
+            for attempt in range(3):
+                try:
+                    with urllib.request.urlopen(req,timeout=120) as r: return r.read()
+                except urllib.error.HTTPError as e:
+                    if e.code not in (400,429,500,502,503) or attempt==2: raise
+                    time.sleep(2*(attempt+1))
     raise RuntimeError(KIND)
 
 class H(BaseHTTPRequestHandler):
