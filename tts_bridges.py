@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""OpenJTalk / Piper / piper-plus / Kokoro / Style-Bert-VITS2 の受け口（VOICEVOX互換API）。
+
+本体・モデルは同梱しない。使う人が用意し環境変数で場所を指定する。
+  python3 tts_bridges.py openjtalk --port 50030   # OPENJTALK_BIN, OPENJTALK_DIC, OPENJTALK_VOICES(JSON: name,htsvoice)
+  python3 tts_bridges.py piper --port 50033       # PIPER_BIN, PIPER_VOICES(JSON: name,model[,speaker=モデル内話者番号])
+  python3 tts_bridges.py piper_plus --port 50036  # PIPER_PLUS_BIN, PIPER_PLUS_VOICES(JSON: name,model[,speaker])
+  python3 tts_bridges.py kokoro --port 50034      # kokoro/misaki[ja] 導入済み環境で。KOKORO_VOICES(JSON: name,voice)
+  python3 tts_bridges.py sbv2 --port 50035        # SBV2_URL(既定 http://127.0.0.1:5000)
+--stub は配線確認用テスト音。
+"""
+import argparse, io, json, math, os, struct, subprocess, tempfile, urllib.request, wave
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import urlparse, parse_qs, quote
+
+KIND = "openjtalk"; STUB = False
+def voices():
+    key = {"openjtalk":"OPENJTALK_VOICES","piper":"PIPER_VOICES","piper_plus":"PIPER_PLUS_VOICES","kokoro":"KOKORO_VOICES"}.get(KIND)
+    if KIND == "sbv2":
+        try:
+            with urllib.request.urlopen(os.environ.get("SBV2_URL","http://127.0.0.1:5000")+"/models/info", timeout=3) as r:
+                info = json.loads(r.read())
+            out=[]
+            for mid, m in (info.items() if isinstance(info, dict) else enumerate(info)):
+                for sname, sid in (m.get("style2id") or {"ノーマル":0}).items():
+                    out.append({"name": m.get("model_name") or str(mid), "model_id": int(mid),
+                                "style": sname, "style_id": sid})
+            return out or [{"name":"Style-Bert-VITS2","model_id":0,"style":"ノーマル","style_id":0}]
+        except Exception:
+            return [{"name":"Style-Bert-VITS2","model_id":0,"style":"ノーマル","style_id":0}]
+    default = {"openjtalk":'[{"name":"OpenJTalk"}]',"piper":'[{"name":"Piper"}]',"piper_plus":'[{"name":"piper-plus"}]',
+               "kokoro":'[{"name":"Kokoro jf_alpha","voice":"jf_alpha"}]'}[KIND]
+    return json.loads(os.environ.get(key, default))
+
+def stub_wav():
+    buf=io.BytesIO()
+    with wave.open(buf,"wb") as w:
+        w.setnchannels(1);w.setsampwidth(2);w.setframerate(8000)
+        w.writeframes(b"".join(struct.pack("<h",int(3000*math.sin(2*math.pi*440*i/8000))) for i in range(4000)))
+    return buf.getvalue()
+
+def synth(text, v):
+    if STUB: return stub_wav()
+    if KIND == "openjtalk":
+        binp=os.environ.get("OPENJTALK_BIN","open_jtalk"); dic=os.environ.get("OPENJTALK_DIC","")
+        hts=v.get("htsvoice") or os.environ.get("OPENJTALK_HTSVOICE","")
+        if not dic or not hts: raise RuntimeError("OPENJTALK_DIC と声(htsvoice)を指定してください")
+        with tempfile.NamedTemporaryFile(suffix=".wav",delete=False) as f: out=f.name
+        subprocess.run([binp,"-x",dic,"-m",hts,"-ow",out],input=text.encode(),check=True)
+        data=open(out,"rb").read(); os.unlink(out); return data
+    if KIND in ("piper","piper_plus"):
+        pre="PIPER_PLUS" if KIND=="piper_plus" else "PIPER"
+        binp=os.environ.get(pre+"_BIN","piper-plus" if KIND=="piper_plus" else "piper"); model=v.get("model") or os.environ.get(pre+"_MODEL","")
+        if not model: raise RuntimeError(pre+"_MODEL（.onnx）を指定してください")
+        with tempfile.NamedTemporaryFile(suffix=".wav",delete=False) as f: out=f.name
+        cmd=[binp,"--model",model,"--output_file",out]
+        if v.get("speaker") is not None: cmd+=["--speaker",str(v["speaker"])]
+        subprocess.run(cmd,input=text.encode(),check=True)
+        data=open(out,"rb").read(); os.unlink(out); return data
+    if KIND == "kokoro":
+        try:
+            from kokoro import KPipeline
+            import soundfile as sf
+        except ImportError as e:
+            raise RuntimeError("kokoro と misaki[ja] が入った環境で起動してください") from e
+        pipe=KPipeline(lang_code="j")
+        chunks=[a for _,_,a in pipe(text, voice=v.get("voice","jf_alpha"))]
+        if not chunks: raise RuntimeError("Kokoro合成に失敗しました")
+        import numpy as np
+        buf=io.BytesIO(); sf.write(buf, np.concatenate(chunks), 24000, format="WAV"); return buf.getvalue()
+    if KIND == "sbv2":
+        base=os.environ.get("SBV2_URL","http://127.0.0.1:5000")
+        q=(f"text={quote(text)}&model_id={v.get('model_id',0)}"
+           f"&speaker_id=0&style={quote(v.get('style','ノーマル'))}&style_weight=1.0")
+        with urllib.request.urlopen(base+"/voice?"+q, timeout=120) as r: return r.read()
+    raise RuntimeError(KIND)
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self,*a): pass
+    def _json(self,obj,code=200):
+        b=json.dumps(obj,ensure_ascii=False).encode()
+        self.send_response(code);self.send_header("Content-Type","application/json")
+        self.send_header("Content-Length",str(len(b)));self.end_headers();self.wfile.write(b)
+    def do_GET(self):
+        p=urlparse(self.path).path
+        if p=="/version": self._json(f"{KIND}-bridge-1")
+        elif p=="/speakers":
+            self._json([{"name":v["name"],"speaker_uuid":f"{KIND}-{i}",
+                         "styles":[{"name":v.get("style","ノーマル"),"id":i}]}
+                        for i,v in enumerate(voices())])
+        else: self._json({"detail":"not found"},404)
+    def do_POST(self):
+        u=urlparse(self.path);q=parse_qs(u.query)
+        body=self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if u.path=="/audio_query":
+            self._json({"accent_phrases":[],"speedScale":1.0,"pitchScale":0.0,"intonationScale":1.0,
+                        "volumeScale":1.0,"prePhonemeLength":0.1,"postPhonemeLength":0.1,
+                        "outputSamplingRate":24000,"outputStereo":False,"kana":(q.get("text") or [""])[0]})
+        elif u.path=="/synthesis":
+            try:
+                text=json.loads(body or b"{}").get("kana") or ""
+                vs=voices(); sp=int((q.get("speaker") or ["0"])[0])
+                wav=synth(text, vs[min(sp,len(vs)-1)])
+            except Exception as e:
+                self._json({"detail":str(e)},400);return
+            self.send_response(200);self.send_header("Content-Type","audio/wav")
+            self.send_header("Content-Length",str(len(wav)));self.end_headers();self.wfile.write(wav)
+        else: self._json({"detail":"not found"},404)
+
+if __name__=="__main__":
+    ap=argparse.ArgumentParser();ap.add_argument("kind",choices=["openjtalk","piper","piper_plus","kokoro","sbv2"])
+    ap.add_argument("--port",type=int,default=50030);ap.add_argument("--stub",action="store_true")
+    a=ap.parse_args();KIND=a.kind;STUB=a.stub
+    print(f"{KIND} bridge on 127.0.0.1:{a.port} stub={STUB}")
+    HTTPServer(("127.0.0.1",a.port),H).serve_forever()

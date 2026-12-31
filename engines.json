@@ -1,0 +1,97 @@
+{
+  "shelves": [
+    {
+      "name": "voicevox",
+      "label": "VOICEVOX",
+      "base": 500000,
+      "url": "http://127.0.0.1:50021",
+      "id_offset": 0
+    },
+    {
+      "name": "nemo",
+      "label": "VOICEVOX Nemo",
+      "base": 520000,
+      "url": "http://127.0.0.1:50121",
+      "id_offset": 10000
+    },
+    {
+      "name": "sharevox",
+      "label": "SHAREVOX",
+      "base": 530000,
+      "url": "http://127.0.0.1:50025",
+      "id_offset": 0
+    },
+    {
+      "name": "coeiroink_v1",
+      "label": "COEIROINK v1",
+      "base": 540000,
+      "url": "http://127.0.0.1:50031",
+      "id_offset": 0
+    },
+    {
+      "name": "itvoice",
+      "label": "ITVOICE",
+      "base": 560000,
+      "url": "http://127.0.0.1:49540",
+      "id_offset": 0
+    },
+    {
+      "name": "aquestalk",
+      "label": "AquesTalk",
+      "base": 590000,
+      "url": "http://127.0.0.1:50029",
+      "id_offset": 0
+    },
+    {
+      "name": "openjtalk",
+      "label": "OpenJTalk",
+      "base": 600000,
+      "url": "http://127.0.0.1:50030",
+      "id_offset": 0
+    },
+    {
+      "name": "piper",
+      "label": "Piper",
+      "base": 610000,
+      "url": "http://127.0.0.1:50033",
+      "id_offset": 0
+    },
+    {
+      "name": "kokoro",
+      "label": "Kokoro",
+      "base": 620000,
+      "url": "http://127.0.0.1:50034",
+      "id_offset": 0
+    },
+    {
+      "name": "sbv2",
+      "label": "Style-Bert-VITS2",
+      "base": 630000,
+      "url": "http://127.0.0.1:50035",
+      "id_offset": 0
+    },
+    {
+      "name": "piper_plus",
+      "label": "piper-plus",
+      "base": 640000,
+      "url": "http://127.0.0.1:50036",
+      "id_offset": 0
+    }
+  ],
+  "mapping_shelves": [
+    {
+      "name": "aivis",
+      "label": "AivisSpeech",
+      "base": 570000,
+      "url": "http://127.0.0.1:10101",
+      "note": "対応表方式・未実装"
+    },
+    {
+      "name": "coeiroink_v2",
+      "label": "COEIROINK v2",
+      "base": 580000,
+      "url": "http://127.0.0.1:50032",
+      "note": "対応表方式・独自API・未実装"
+    }
+  ]
+}

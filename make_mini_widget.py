@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """型（assets/card-template.html）に文・音声・状態を差し込んでカードを組む。"""
-import argparse, base64, json, subprocess, time
+import argparse, base64, json, re as _re, subprocess, time
 from pathlib import Path
 from precache import cache_path, chat_slug, load_state, split_speech_chunks
 
@@ -45,6 +45,13 @@ def main():
                 raise SystemExit(f"キャッシュ不足: speaker{sp} chunk「{c[:30]}…」先に生成して")
     voice_name = str(state.get("museVoiceName") or "").strip()
     template = TEMPLATE.read_text(encoding="utf-8")
+    import vv_shelves
+    _vv = vv_shelves.styles()
+    if _vv:
+        def _add(m):
+            styles = json.loads(m.group(1)) + _vv
+            return "var STYLES = " + json.dumps(styles, ensure_ascii=False) + ";"
+        template = _re.sub(r"var STYLES = (\[.*?\]);", _add, template, count=1, flags=_re.S)
     if voice_name:
         template = template.replace(
             '"id": 900001, "speaker_name": "Museの声"',

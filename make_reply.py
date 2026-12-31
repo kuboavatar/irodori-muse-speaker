@@ -25,9 +25,19 @@ def speakers_of(state):
     selected = state.get('speakerId')
     return [selected] if isinstance(selected, int) else []
 
+def script_for(sp):
+    if sp in SPEAKER_SCRIPTS:
+        return SPEAKER_SCRIPTS[sp]
+    # VOICEVOX互換の棚（engines.json）: 500000〜569999
+    if isinstance(sp, int) and 500000 <= sp < 650000:
+        return "precache_vv.py"
+    return None
+
 def run(script, text_file, env):
-    subprocess.run(["python3", script, "--text-file", text_file],
-                   cwd=ROOT, env=env, check=True, capture_output=True)
+    r = subprocess.run(["python3", script, "--text-file", text_file],
+                       cwd=ROOT, env=env, capture_output=True, text=True)
+    if r.returncode:
+        raise SystemExit((r.stderr or r.stdout).strip() or f"{script} failed")
 
 def main():
     reply, summary, out, hid = sys.argv[1:5]
@@ -38,7 +48,7 @@ def main():
     for sp in speakers:
         state["speakerId"] = sp
         STATE_P.write_text(json.dumps(state, ensure_ascii=False, indent=1))
-        script = SPEAKER_SCRIPTS.get(sp)
+        script = script_for(sp)
         if not script:
             raise SystemExit(f"未対応の話者IDです: {sp}")
         for f in (reply, summary):
