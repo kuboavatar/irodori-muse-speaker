@@ -5,8 +5,15 @@
 入手したライブラリを置き、環境変数で場所を指定して起動する。
 
   AQUESTALK_LIB=/path/to/libAquesTalk.so \
-  AQUESTALK_VOICES='[{"name":"ゆっくり","phont":"/path/aq_yukkuri.phont"}]' \
+  AQUESTALK_VOICES='[{"name":"ゆっくり"}]' \
   python3 aquestalk_bridge.py --port 50029
+
+声ごとに別ライブラリ（声種ごとに .so が分かれている版など）を使う場合は、
+AQUESTALK_VOICES の各声に "lib" でその声のライブラリを指定する。
+"lib" が無い声は AQUESTALK_LIB を使う。
+
+  AQUESTALK_VOICES='[{"name":"声A","lib":"/path/to/voice-a/libAquesTalk.so"},'\
+'{"name":"声B","lib":"/path/to/voice-b/libAquesTalk.so"}]'
 
 入力は音声記号列（かな）。漢字文の変換は AqKanji2Koe 等が別途必要で、
 この受け口では変換しない（漢字が混ざるとエラー）。
@@ -19,13 +26,12 @@ from urllib.parse import urlparse, parse_qs
 VOICES = json.loads(os.environ.get("AQUESTALK_VOICES", '[{"name":"AquesTalk"}]'))
 LIB_PATH = os.environ.get("AQUESTALK_LIB", "")
 STUB = False
-_lib = None
-
-def load_lib():
-    global _lib
-    if _lib is None and LIB_PATH:
-        _lib = ctypes.CDLL(LIB_PATH)
-    return _lib
+_libs = {}
+def load_lib(path=None):
+    path = path or LIB_PATH
+    if path and path not in _libs:
+        _libs[path] = ctypes.CDLL(path)
+    return _libs.get(path)
 
 def synth(text, voice):
     if any("\u4e00" <= c <= "\u9fff" for c in text):
@@ -37,7 +43,7 @@ def synth(text, voice):
             frames = b"".join(struct.pack("<h", int(3000*math.sin(2*math.pi*440*i/8000))) for i in range(4000))
             w.writeframes(frames)
         return buf.getvalue()
-    lib = load_lib()
+    lib = load_lib(voice.get("lib"))
     if lib is None:
         raise RuntimeError("AQUESTALK_LIB が未設定です（本体ライブラリの場所を指定してください）")
     # AquesTalk1/2 系: unsigned char* AquesTalk_Synthe_Utf8(const char* koe, int speed, int* size)

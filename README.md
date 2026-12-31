@@ -73,6 +73,46 @@ VOICEVOX互換APIのエンジンが動いていれば、その話者も一覧に
 - 生成音声を外に出すときは、各エンジン・話者の利用規約とクレジット
   （例: 「VOICEVOX:話者名」）を確認してください。
 
+#### エンジン起動スクリプトの書き方
+
+受け口の棚は既定の `start` で `tts_bridges.py` / `aquestalk_bridge.py` を
+直接起こしますが、本体・モデル・声の場所は環境変数で渡す必要があります。
+環境変数を渡さないと、受け口は起きても声が空・合成失敗になります。
+そのため、エンジンごとに起動スクリプトを用意し、環境変数を付けてから
+受け口（または本体エンジン）を起こす形がおすすめです。
+
+```sh
+#!/bin/sh
+# 例: Piper（パスは自分の環境に置き換える）
+export PIPER_BIN=/path/to/piper
+export PIPER_VOICES='[{"name":"声の名前","model":"/path/to/model.onnx"}]'
+exec python3 /path/to/irodori-muse-speaker/tts_bridges.py piper --port 50033
+```
+
+ポートは `engines.json` のその棚の `url` と同じ番号にします。
+
+`engines.json` の該当棚では、既定の `start.cmd` を起動スクリプトへ差し替えます。
+
+```json
+"start": { "cwd": ".", "cmd": ["/path/to/start-piper.sh"] }
+```
+
+エンジンごとに必要な環境変数は次のとおりです（本体・モデル・声は各自用意）。
+
+| エンジン | 起こすもの | 環境変数 |
+| --- | --- | --- |
+| VOICEVOX（500000台） | 本体エンジン（`run --host 127.0.0.1 --port 50021` 相当） | なし（本体の置き場所だけスクリプトに書く） |
+| AquesTalk（590000台） | `aquestalk_bridge.py --port 50029` | `AQUESTALK_LIB`（既定ライブラリ）、`AQUESTALK_VOICES`（JSON: `name`、任意で声ごとの `lib`） |
+| OpenJTalk（600000台） | `tts_bridges.py openjtalk --port 50030` | `OPENJTALK_BIN`、`OPENJTALK_DIC`、`OPENJTALK_VOICES`（JSON: `name`、`htsvoice`） |
+| Piper（610000台） | `tts_bridges.py piper --port 50033` | `PIPER_BIN`、`PIPER_VOICES`（JSON: `name`、`model`、任意で `speaker`） |
+| Kokoro（620000台） | `tts_bridges.py kokoro --port 50034`（kokoro/misaki[ja] 導入済みの Python で） | `KOKORO_VOICES`（JSON: `name`、`voice`）。モデル置き場を変える場合のみ `HF_HOME` 等 |
+| Style-Bert-VITS2（630000台） | `tts_bridges.py sbv2 --port 50035` | `SBV2_URL`（本体APIの住所。既定 `http://127.0.0.1:5000`。本体は別に起こす） |
+| piper-plus（640000台） | `tts_bridges.py piper_plus --port 50036` | `PIPER_PLUS_BIN`、`PIPER_PLUS_VOICES`（JSON: `name`、`model`、任意で `speaker`） |
+| AivisCloud（650000台） | `tts_bridges.py aivis_cloud --port 50037` | `AIVIS_API_KEY`、`AIVIS_CLOUD_VOICES`（上記の説明参照。鍵はスクリプトやリポジトリへ書かない） |
+
+起動スクリプトは、既にエンジンが動いていれば何もせず終わる形にすると、
+手で起こした場合と自動起動が重なっても安全です。
+
 生成は常に**選択中の話者だけ**を行います（全話者同時生成はしません）。  
 話者を固定する Lock ボタンもあり、WebSpeech で Lock している間は音声生成そのものを行いません。
 
