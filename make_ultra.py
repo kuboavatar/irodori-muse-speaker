@@ -8,7 +8,7 @@ assets/card-template-ultra.html へ埋め込む。添付なし。
 使い方:
   python3 make_ultra.py --text-file <文> --out <カードHTML> --history-id <ID>
   python3 make_ultra.py --text-file <文> --speaker 10 --out <カードHTML> --history-id <ID>
-話者ID: 0 サチコ（既定） / 10 ホムペくん / 350000 mio / 350001 yamato / 900001 Museの声
+話者ID: 0 サチコ（既定） / 10 ホムペくん / 350000 mio / 350001 yamato / 900001 Museの声 / 500000〜659999 VOICEVOX互換・各受け口の棚
 """
 import argparse, base64, json, os, subprocess, sys, wave
 from array import array
@@ -107,6 +107,8 @@ def main():
         cmd = [py, "precache_chibi.py"]
     elif a.speaker == 900001:
         cmd = ["python3", "precache_muse.py"]
+    elif 500000 <= a.speaker < 660000:
+        cmd = ["python3", "precache_vv.py"]
     else:
         raise SystemExit(f"未対応の話者IDです: {a.speaker}")
     subprocess.run(cmd + ["--text-file", str(a.text_file.resolve())],
