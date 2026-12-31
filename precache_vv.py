@@ -3,7 +3,7 @@
 
 話者の棚は engines.json が正本。棚番号からエンジンと元の話者IDが決まる。
   500000台 VOICEVOX / 520000台 Nemo / 530000台 SHAREVOX /
-  540000台 COEIROINK v1 / 560000台 ITVOICE
+  560000台 ITVOICE（540000台は欠番）
 例: ずんだもん ノーマル ID 3 → 500003。
 住所は engines.json の url。環境変数 VOICEVOX_API_URL があるときは
 VOICEVOX棚の住所だけ上書きする。
@@ -68,7 +68,6 @@ ENGINE_BINARIES = {
     "voicevox": ["run", "voicevox_engine", "VOICEVOX"],
     "nemo": ["run", "voicevox_nemo_engine"],
     "sharevox": ["run", "sharevox_engine", "SHAREVOX"],
-    "coeiroink_v1": ["engine", "coeiroink_engine"],
     "coeiroink_v2": ["engine", "coeiroink_engine"],
     "aivis": ["AivisSpeech-Engine", "run", "aivisspeech_engine"],
     "itvoice": ["run", "itvoice_engine"],
@@ -84,7 +83,7 @@ def find_engine_start(shelf):
     roots = [pathlib.Path(__file__).resolve().parent, home / "workspace",
              home, home / ".local" / "share", pathlib.Path("/opt")]
     keywords = {"voicevox": "voicevox", "nemo": "nemo", "sharevox": "sharevox",
-                "coeiroink_v1": "coeiroink", "coeiroink_v2": "coeiroink",
+                "coeiroink_v2": "coeiroink",
                 "aivis": "aivis", "itvoice": "itvoice"}
     kw = keywords.get(shelf["name"], shelf["name"])
     skip = {"node_modules", ".git", "history", "cache", "blobs", "__pycache__"}

@@ -22,13 +22,6 @@
       "id_offset": 0
     },
     {
-      "name": "coeiroink_v1",
-      "label": "COEIROINK v1",
-      "base": 540000,
-      "url": "http://127.0.0.1:50031",
-      "id_offset": 0
-    },
-    {
       "name": "itvoice",
       "label": "ITVOICE",
       "base": 560000,
