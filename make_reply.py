@@ -33,8 +33,18 @@ def script_for(sp):
         return "precache_vv.py"
     return None
 
+def python_for(script):
+    # chibi用Pythonは make_ultra.py と同じく
+    # CHIBI_PYTHON → 直下の .venv/bin/python → 起動時のPython の順で選ぶ。
+    # 素の python3 だと chibi_tts が入っていない環境で import に失敗する。
+    if script == "precache_chibi.py":
+        venv_py = ROOT / ".venv/bin/python"
+        return (os.environ.get("CHIBI_PYTHON")
+                or (str(venv_py) if venv_py.exists() else sys.executable))
+    return "python3"
+
 def run(script, text_file, env):
-    r = subprocess.run(["python3", script, "--text-file", text_file],
+    r = subprocess.run([python_for(script), script, "--text-file", text_file],
                        cwd=ROOT, env=env, capture_output=True, text=True)
     if r.returncode:
         raise SystemExit((r.stderr or r.stdout).strip() or f"{script} failed")
