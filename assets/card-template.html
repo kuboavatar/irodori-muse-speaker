@@ -677,11 +677,11 @@
       sel.innerHTML = '';
       for (const [gname, list] of Object.entries(groups)) {
         const og = document.createElement('optgroup');
-        og.label = `${gname} (${list.length})`;
+        og.label = list.every(function(x){return x.disabled;}) ? `${gname}（非表示）` : `${gname} (${list.length})`;
         for (const st of list) {
           const opt = document.createElement('option');
           opt.value = String(st.id);
-          if (st.disabled) { opt.disabled = true; opt.textContent = st.speaker_name; og.appendChild(opt); continue; }
+          if (st.disabled) { continue; }
           opt.textContent = `${(window.__mpCache && ((window.__mpData&&window.__mpData.full&&window.__mpData.full.chunks)||[]).every(function(t){return (window.__mpCache[String(st.id)]||{})[t];})) ? '' : '❌'}${st.speaker_name}・${st.style_name}`;
           if (!webSpeechVoice && st.id === speakerId) opt.selected = true;
           og.appendChild(opt);
