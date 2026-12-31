@@ -178,6 +178,11 @@ python3 make_ultra.py --text-file reply.txt --speaker 10 --out card.html --histo
 | `precache_irodori.py` | サチコ／ホムペくんの音声を文ごとに最大2並列で生成 |
 | `precache_chibi.py` | mio／yamato の音声を文ごとに最大4並列で生成 |
 | `precache_muse.py` | Museの声を文ごとに最大8並列で生成 |
+| `precache_vv.py` | VOICEVOX互換エンジン・各受け口（500000〜650000台）の音声を文ごとに生成・自動起動 |
+| `engines.json` | VOICEVOX互換・各受け口の棚定義（ポート・自動起動・`hidden` 設定） |
+| `vv_shelves.py` | 棚ごとの話者一覧・対応表（`vv-mapping.json`）・話者番号の解決 |
+| `tts_bridges.py` | OpenJTalk / Piper / piper-plus / Kokoro / Style-Bert-VITS2 / AivisCloud の VOICEVOX互換受け口 |
+| `aquestalk_bridge.py` | AquesTalk の VOICEVOX互換受け口 |
 | `precache.py` | 文の分割・キャッシュ・状態読み込みの共通部品 |
 | `sync_state.py` | カード側で変えた状態をコンフィグへ持ち越す |
 | `assets/card-template.html` | スピーカーカードの型 |

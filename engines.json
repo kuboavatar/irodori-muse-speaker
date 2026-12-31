@@ -164,7 +164,7 @@
       "label": "AivisSpeech",
       "base": 570000,
       "url": "http://127.0.0.1:10101",
-      "note": "対応表方式・未実装",
+      "note": "対応表方式（vv-mapping.json）",
       "hidden": false
     },
     {
@@ -172,7 +172,7 @@
       "label": "COEIROINK v2",
       "base": 580000,
       "url": "http://127.0.0.1:50032",
-      "note": "対応表方式・独自API・未実装",
+      "note": "対応表方式・独自API（vv-mapping.json）",
       "hidden": false
     }
   ]

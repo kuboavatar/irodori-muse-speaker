@@ -28,7 +28,7 @@ def speakers_of(state):
 def script_for(sp):
     if sp in SPEAKER_SCRIPTS:
         return SPEAKER_SCRIPTS[sp]
-    # VOICEVOX互換の棚（engines.json）: 500000〜569999
+    # VOICEVOX互換・各受け口の棚（engines.json）: 500000〜659999
     if isinstance(sp, int) and 500000 <= sp < 660000:
         return "precache_vv.py"
     return None

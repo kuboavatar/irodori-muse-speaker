@@ -67,8 +67,11 @@ def synth(text, v):
         hts=v.get("htsvoice") or os.environ.get("OPENJTALK_HTSVOICE","")
         if not dic or not hts: raise RuntimeError("OPENJTALK_DIC と声(htsvoice)を指定してください")
         with tempfile.NamedTemporaryFile(suffix=".wav",delete=False) as f: out=f.name
-        subprocess.run([binp,"-x",dic,"-m",hts,"-ow",out],input=text.encode(),check=True)
-        data=open(out,"rb").read(); os.unlink(out); return data
+        try:
+            subprocess.run([binp,"-x",dic,"-m",hts,"-ow",out],input=text.encode(),check=True)
+            with open(out,"rb") as rf: return rf.read()
+        finally:
+            if os.path.exists(out): os.unlink(out)
     if KIND in ("piper","piper_plus"):
         pre="PIPER_PLUS" if KIND=="piper_plus" else "PIPER"
         binp=os.environ.get(pre+"_BIN","piper-plus" if KIND=="piper_plus" else "piper"); model=v.get("model") or os.environ.get(pre+"_MODEL","")
@@ -76,8 +79,11 @@ def synth(text, v):
         with tempfile.NamedTemporaryFile(suffix=".wav",delete=False) as f: out=f.name
         cmd=[binp,"--model",model,"--output_file",out]
         if v.get("speaker") is not None: cmd+=["--speaker",str(v["speaker"])]
-        subprocess.run(cmd,input=text.encode(),check=True)
-        data=open(out,"rb").read(); os.unlink(out); return data
+        try:
+            subprocess.run(cmd,input=text.encode(),check=True)
+            with open(out,"rb") as rf: return rf.read()
+        finally:
+            if os.path.exists(out): os.unlink(out)
     if KIND == "kokoro":
         try:
             from kokoro import KPipeline
