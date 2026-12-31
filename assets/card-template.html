@@ -676,8 +676,13 @@
       }
       sel.innerHTML = '';
       for (const [gname, list] of Object.entries(groups)) {
+        if (list.every(function(x){return x.disabled;})) {
+          const opt = document.createElement('option');
+          opt.disabled = true; opt.textContent = `${gname}（非表示）`;
+          sel.appendChild(opt); continue;
+        }
         const og = document.createElement('optgroup');
-        og.label = list.every(function(x){return x.disabled;}) ? `${gname}（非表示）` : `${gname} (${list.length})`;
+        og.label = `${gname} (${list.length})`;
         for (const st of list) {
           const opt = document.createElement('option');
           opt.value = String(st.id);
