@@ -63,7 +63,10 @@ def synth(text, v):
             import soundfile as sf
         except ImportError as e:
             raise RuntimeError("kokoro と misaki[ja] が入った環境で起動してください") from e
-        pipe=KPipeline(lang_code="j")
+        global _kokoro_pipe
+        if "_kokoro_pipe" not in globals():
+            _kokoro_pipe=KPipeline(lang_code="j")
+        pipe=_kokoro_pipe
         chunks=[a for _,_,a in pipe(text, voice=v.get("voice","jf_alpha"))]
         if not chunks: raise RuntimeError("Kokoro合成に失敗しました")
         import numpy as np
