@@ -13,3 +13,5 @@ bin/
 models/*
 !models/.gitkeep
 .venv
+vv-speakers.json
+vv-mapping.json
