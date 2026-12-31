@@ -6,6 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 CHAT = os.environ.get("MINI_PANEL_CHAT", "").strip() or "default"
 STATE_P = ROOT / f"state-{CHAT}.json"
+LAST_HISTORY_P = ROOT / f"last-history-{CHAT}.txt"
 
 # 話者IDの大小で振り分けず、既知の話者だけを明示する（make_ultra.py と揃える）。
 SPEAKER_SCRIPTS = {
@@ -48,6 +49,16 @@ def main():
     if not _ws:
         raise SystemExit("直前カードの状態が未取得です。last-widget-<chat>.txt のカードを widget.state で読み、MINI_PANEL_WIDGET_STATE にJSONを渡してください（初回は '{}'）")
     _incoming = json.loads(_ws)
+    # 保険: 直前カードの履歴IDと合わない状態（手書き・古い状態）は
+    # 上書きを捨て、止めずに最後の同期状態で生成を続ける。
+    # 本筋は毎回直前カードの状態を読むことであり、これは代わりにならない。
+    _last = LAST_HISTORY_P.read_text().strip() if LAST_HISTORY_P.exists() else ""
+    if _last and str(_incoming.get("historyId") or "") != _last:
+        print(f"[state-guard] historyId mismatch: "
+              f"got={_incoming.get('historyId')!r} want={_last!r}; "
+              "状態の上書きを捨て、最後の同期状態で生成します",
+              file=sys.stderr)
+        _incoming = {}
     for _k in ("auto", "mode", "speakerId", "speed", "gapMs", "fixedSpeaker", "skin"):
         if _k in _incoming:
             state[_k] = _incoming[_k]
@@ -68,6 +79,7 @@ def main():
     subprocess.run(["python3", "make_mini_widget.py", "--text-file", reply,
                     "--summary-file", summary, "--out", out, "--history-id", hid],
                    cwd=ROOT, env=env, check=True)
+    LAST_HISTORY_P.write_text(hid + "\n")
     print("generated speakers:", speakers)
 
 if __name__ == "__main__":

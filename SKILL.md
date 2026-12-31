@@ -237,4 +237,6 @@ python3 make_ultra.py --text-file history/<chat>/<履歴ID>-reply.txt \
 3. `MINI_PANEL_WIDGET_STATE='<JSON>'` を付けて `make_reply.py` を呼ぶ。付け忘れると生成は止まる。直前カードが無い初回だけ `'{}'` で通す
 4. 新しいカードを提示したら、そのIDを `last-widget-<chat>.txt` へ上書きする
 
+保険として、`make_reply.py` は渡された状態の `historyId` が直前カードの履歴ID（生成成功のたびに `last-history-<chat>.txt` へ記録）と合わない場合、手書き・古い状態として上書きを捨て、止めずに最後の同期状態で生成を続ける。ただし本筋は毎回直前カードの状態を読むことであり、この保険は代わりにならない（カード側で変えた話者は、読みに行かないと分からない）。
+
 - 話者棚は既定で全部表示。ユーザーが「隠して」「非表示で」と言ったときだけ、`engines.json` の該当棚に `"hidden": true` をセットする（ラベルだけ残る）。戻すときは消す。
