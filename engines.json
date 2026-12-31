@@ -40,42 +40,101 @@
       "label": "AquesTalk",
       "base": 590000,
       "url": "http://127.0.0.1:50029",
-      "id_offset": 0
+      "id_offset": 0,
+      "start": {
+        "cwd": ".",
+        "cmd": [
+          "python3",
+          "aquestalk_bridge.py",
+          "--port",
+          "50029"
+        ]
+      }
     },
     {
       "name": "openjtalk",
       "label": "OpenJTalk",
       "base": 600000,
       "url": "http://127.0.0.1:50030",
-      "id_offset": 0
+      "id_offset": 0,
+      "start": {
+        "cwd": ".",
+        "cmd": [
+          "python3",
+          "tts_bridges.py",
+          "openjtalk",
+          "--port",
+          "50030"
+        ]
+      }
     },
     {
       "name": "piper",
       "label": "Piper",
       "base": 610000,
       "url": "http://127.0.0.1:50033",
-      "id_offset": 0
+      "id_offset": 0,
+      "start": {
+        "cwd": ".",
+        "cmd": [
+          "python3",
+          "tts_bridges.py",
+          "piper",
+          "--port",
+          "50033"
+        ]
+      }
     },
     {
       "name": "kokoro",
       "label": "Kokoro",
       "base": 620000,
       "url": "http://127.0.0.1:50034",
-      "id_offset": 0
+      "id_offset": 0,
+      "start": {
+        "cwd": ".",
+        "cmd": [
+          "python3",
+          "tts_bridges.py",
+          "kokoro",
+          "--port",
+          "50034"
+        ]
+      }
     },
     {
       "name": "sbv2",
       "label": "Style-Bert-VITS2",
       "base": 630000,
       "url": "http://127.0.0.1:50035",
-      "id_offset": 0
+      "id_offset": 0,
+      "start": {
+        "cwd": ".",
+        "cmd": [
+          "python3",
+          "tts_bridges.py",
+          "sbv2",
+          "--port",
+          "50035"
+        ]
+      }
     },
     {
       "name": "piper_plus",
       "label": "piper-plus",
       "base": 640000,
       "url": "http://127.0.0.1:50036",
-      "id_offset": 0
+      "id_offset": 0,
+      "start": {
+        "cwd": ".",
+        "cmd": [
+          "python3",
+          "tts_bridges.py",
+          "piper_plus",
+          "--port",
+          "50036"
+        ]
+      }
     }
   ],
   "mapping_shelves": [

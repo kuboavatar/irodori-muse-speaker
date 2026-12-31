@@ -107,6 +107,7 @@ def main():
                 "エンジンを起動するか、engines.json の住所を直してください。")
         import subprocess
         cwd = pathlib.Path(start["cwd"]).expanduser()
+        if not cwd.is_absolute(): cwd = pathlib.Path(__file__).resolve().parent / cwd
         print(f"{shelf['label']}エンジンを起動します（{cwd}）")
         subprocess.Popen(start["cmd"], cwd=cwd,
                          env=dict(os.environ, ORT_DISABLE_TELEMETRY="1"),
