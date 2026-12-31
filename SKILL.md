@@ -227,3 +227,12 @@ python3 make_ultra.py --text-file history/<chat>/<履歴ID>-reply.txt \
 
 音声は MP3 32kbps でカードへ埋め込まれます。届いたら自動で喋り、再生済みの印を保存するので開き直しでは喋りません。  
 型は `assets/card-template-ultra.html` です。波形の線は太さ 3px で表示幅に合わせて本数が増減します。カードの上限は 1MB（1,000,000バイト）で、MP3 32kbps では約3分まで入り、超えると生成側で止まります。
+
+## 直前カードの状態（必須手順）
+
+生成前に必ず直前カードの状態を読むこと。省くと、選んだ話者が次の返事に届かない。
+
+1. `last-widget-<chat>.txt` から直前カードのIDを読む（`<chat>` は `MINI_PANEL_CHAT` の値）
+2. そのカードを `widget.state` で読み、状態のJSONを得る
+3. `MINI_PANEL_WIDGET_STATE='<JSON>'` を付けて `make_reply.py` を呼ぶ。付け忘れると生成は止まる。直前カードが無い初回だけ `'{}'` で通す
+4. 新しいカードを提示したら、そのIDを `last-widget-<chat>.txt` へ上書きする

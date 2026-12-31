@@ -42,6 +42,16 @@ def run(script, text_file, env):
 def main():
     reply, summary, out, hid = sys.argv[1:5]
     state = json.loads(STATE_P.read_text())
+    # 直前カードの状態を生成前に必ず写す。widget.stateで読んだJSONを
+    # MINI_PANEL_WIDGET_STATE で渡す。初回だけ '{}' で通す。
+    _ws = os.environ.get("MINI_PANEL_WIDGET_STATE")
+    if not _ws:
+        raise SystemExit("直前カードの状態が未取得です。last-widget-<chat>.txt のカードを widget.state で読み、MINI_PANEL_WIDGET_STATE にJSONを渡してください（初回は '{}'）")
+    _incoming = json.loads(_ws)
+    for _k in ("auto", "mode", "speakerId", "speed", "gapMs", "fixedSpeaker", "skin"):
+        if _k in _incoming:
+            state[_k] = _incoming[_k]
+    STATE_P.write_text(json.dumps(state, ensure_ascii=False, indent=1))
     selected = state.get("speakerId", 0)
     speakers = speakers_of(state)
     env = dict(os.environ, MINI_PANEL_CHAT=CHAT)

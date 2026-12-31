@@ -212,6 +212,12 @@ python3 make_ultra.py --text-file reply.txt --speaker 10 --out card.html --histo
 - 結果: VOICEVOX（500000台）で一覧表示・選択・生成・自動起動を確認した。
   他の棚はエンジンがある環境で初めて確かめられる。
 
+### 2026-12-31 直前カードの状態取得を生成の必須条件にする
+
+- 方針: 選んだ話者（WebSpeech含む）が次の返事に届くよう、生成前に直前カードの状態を必ず読む。
+- 指示: 手順を省いたら生成が止まる形にし、直前カードのIDは `last-widget-<chat>.txt` に残す。
+- 結果: `make_reply.py` は `MINI_PANEL_WIDGET_STATE` が無いと止まり、有れば話者等を状態へ写して生成する。WebSpeechの声名も `ws:<名前>` として状態に残り、次のカードへ引き継がれることを実機で確認した。
+
 ## ライセンス
 
 コード、カードの型、文書は MIT License です（著作権者: KuboAvatar）。詳しくは [LICENSE](LICENSE) を参照してください。
