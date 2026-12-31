@@ -62,6 +62,8 @@ def synthesize(api, text, speaker_id):
 
 
 
+ENGINE_EXTRA_ARGS = {"aivis": ["--disable_sentry"]}
+
 ENGINE_BINARIES = {
     "voicevox": ["run", "voicevox_engine", "VOICEVOX"],
     "nemo": ["run", "voicevox_nemo_engine"],
@@ -153,7 +155,11 @@ def main():
         cwd = pathlib.Path(start["cwd"]).expanduser()
         if not cwd.is_absolute(): cwd = pathlib.Path(__file__).resolve().parent / cwd
         print(f"{shelf['label']}エンジンを起動します（{cwd}）")
-        subprocess.Popen(start["cmd"], cwd=cwd,
+        cmd = list(start["cmd"])
+        for extra in ENGINE_EXTRA_ARGS.get(shelf["name"], []):
+            if extra not in cmd:
+                cmd.append(extra)
+        subprocess.Popen(cmd, cwd=cwd,
                          env=dict(os.environ, ORT_DISABLE_TELEMETRY="1"),
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          start_new_session=True)
