@@ -79,13 +79,22 @@ def synth(text, v):
         with urllib.request.urlopen(base+"/voice?"+q, timeout=120) as r: return r.read()
     if KIND == "aivis_cloud":
         key=os.environ.get("AIVIS_API_KEY","")
-        if not key: raise RuntimeError("AIVIS_API_KEY を環境変数に入れてください（鍵はファイルへ書かない）")
         payload={"model_uuid":v.get("model_uuid") or os.environ.get("AIVIS_MODEL_UUID",""),"text":text,"output_format":"wav"}
         if not payload["model_uuid"]: raise RuntimeError("model_uuid を指定してください")
         for k in ("speaker_uuid","style_id"):
             if v.get(k) is not None: payload[k]=v[k]
+        headers={"Content-Type":"application/json"}
+        if key: headers["Authorization"]="Bearer "+key
         req=urllib.request.Request("https://api.aivis-project.com/v1/tts/synthesize",
-            data=json.dumps(payload).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"})
+            data=json.dumps(payload).encode(),headers=headers)
+        if not key:
+            # Muse内では安全な保管庫の鍵を代理で付ける（配布先では環境変数が正）
+            try:
+                import sys; sys.path.insert(0,"/opt/muse/skills/custom-connector-setup/bin")
+                from dynamic_credentials import add_surrogate_to_request
+                add_surrogate_to_request(req,"custom.aivis-cloud",allowed_hosts=["api.aivis-project.com"])
+            except Exception as e:
+                raise RuntimeError("AIVIS_API_KEY を環境変数に入れてください（鍵はファイルへ書かない）") from e
         with urllib.request.urlopen(req,timeout=120) as r: return r.read()
     raise RuntimeError(KIND)
 
