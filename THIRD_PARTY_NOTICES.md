@@ -14,6 +14,7 @@
 | Semantic-DACVAE-Japanese-32dim（Aratako） | 音声コーデック。モデルファイルに含まれる | MIT License（基礎モデルは Apache License 2.0） | 含まない |
 | [sakasegawa/Irodori-TTS-v5-Small-GGUF](https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-GGUF) | GGUF変換済みモデルファイルの配布元 | MIT License（コーデック基礎部は Apache License 2.0） | 含まない |
 | [chibi-tts](https://github.com/simulacra-inc/chibi-tts)／[chibi-yomi](https://github.com/simulacra-inc/chibi-yomi)（simulacra-inc） | mio／yamato の生成と読み推定 | Apache License 2.0（重み・コードとも） | 含まない |
+| [stack-chan/stack-chan](https://github.com/stack-chan/stack-chan) | スタックチャンプラグの顔描画の由来（顔パーツ配置・表情・瞬き・視線・呼吸・吹き出しの数値を抽出して再実装） | Apache License 2.0 | 顔描画の再実装と、サングラス・表情の飾りの画像（plug/stackchan/face.js に埋め込み）を同梱 |
 | ffmpeg | WAVからMP3への変換 | LGPL / GPL（ビルドによる） | 含まない。外部ツールとして呼ぶだけ |
 | Python 3 | 生成スクリプトの実行 | PSF License | 含まない |
 
@@ -54,3 +55,7 @@ Irodori-TTS v5-Small は MIT License ですが、モデルカードに
 このソフトウェアの作者は、第三者部品の品質、正確さ、適合性について
 保証しません。利用者は、各部品のライセンスと利用制限を
 自分で確認し、従う責任を負います。
+
+## スタックチャンプラグの顔について（Apache License 2.0）
+
+`plug/stackchan/face.js` は、stack-chan/stack-chan（Apache License 2.0）の顔描画と表情の飾り（emoticon）の仕組みから数値を抽出し、HTMLとスクリプトで再実装したものです。元のコードそのものは含みませんが、deal-with-it のサングラス画像と、表情の飾りの画像（emoticon.png から必要フレームを切り出したもの（減色なし））は本家の画像素材を埋め込んでいます。ライセンス全文は `licenses/Apache-2.0.txt` にあります。カード上のクレジット表示は「顔: stack-chan/stack-chan (Apache-2.0)」です。

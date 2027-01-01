@@ -1,0 +1,117 @@
+{
+  "base": [
+    "irodori-muse-speaker (MIT)",
+    "顔: stack-chan/stack-chan (Apache-2.0)"
+  ],
+  "note": "調査正本: credit-research-vv.md（2027-01-01、Aivis訂正済み）。required: true=必須 / false=義務なし（好意の表示） / null=話者・モデルごとに違う・未確認。nullの棚は確認済み上書きだけ出し、未確認は推測で作らず「クレジット要確認」と出す。",
+  "shelves": {
+    "VOICEVOX": {
+      "basis": "VOICEVOX規約はクレジット必須、書式は各ライブラリ規約の「VOICEVOX:話者名」。青山龍星・もち子さん・後鬼は企業利用、No.7・ユーレイちゃんは非商用以外、Voidollは法人、ぞん子は商用に事前確認が要る。出典 https://voicevox.hiroshiba.jp/term/",
+      "format": "{engine}:{speaker}",
+      "required": true,
+      "speaker_credit_overrides": {
+        "Voidoll": "VOICEVOX:Voidoll(CV:丹下桜)",
+        "もち子さん": "VOICEVOX:もち子(cv 明日葉よもぎ)",
+        "ユーレイちゃん": "VOICEVOX:ユーレイちゃん(CV:神崎零)",
+        "里石ユカ": "VOICEVOX:里石ユカ（つぼみ）"
+      }
+    },
+    "VOICEVOX Nemo": {
+      "basis": "話者名を含めない「VOICEVOX Nemo」が公式指定。クレジットのみで商用・非商用可。出典 https://voicevox.hiroshiba.jp/nemo/term/",
+      "format": "VOICEVOX Nemo",
+      "required": true
+    },
+    "SHAREVOX": {
+      "basis": "共通規約に書式指定なし。要否・商用条件は話者ごと。小春音アミは書式指定あり（全角コロン）、つくよみちゃんは条件付き商用可、風花ゆき等は商用に別途許諾、その他未確認。確認済み話者だけ上書きで出す。出典 https://www.sharevox.app/terms",
+      "format": "{engine}:{speaker}",
+      "required": null,
+      "speaker_credit_overrides": {
+        "小春音アミ": "SHAREVOX：小春音アミ(CV:あみたろ)"
+      }
+    },
+    "ITVOICE": {
+      "basis": "公式規約本文未確認。二次情報では商用可・クレジット必須、利用例「ITVOICE:話者名」。要再確認のため推測で出さない",
+      "format": "{engine}:{speaker}",
+      "required": null
+    },
+    "AivisSpeech": {
+      "basis": "モデル個別。ACML/ACML-NC/CC0はクレジット任意（ACML-NCは営利不可）、カスタムライセンスは要否・形式・商用条件がモデルごとに違い個別確認必須。確認済みモデルだけ上書きに入れる。出典 https://aivis-project.com/",
+      "format": "AivisSpeech: {speaker}",
+      "model_credit_overrides": {
+        "まお": "AivisSpeech: まお",
+        "コハク": "AivisSpeech: コハク"
+      },
+      "required": null
+    },
+    "AivisCloud": {
+      "basis": "モデル個別。API自体に表記指定はないが、条件はモデルのライセンス（ACML/ACML-NC/CC0/カスタム）で決まる。カスタムは個別確認必須。出典 https://hub.aivis-project.com/cloud-api/faq",
+      "format": "AivisSpeech: {speaker}",
+      "model_credit_overrides": {},
+      "required": null
+    },
+    "COEIROINK v2": {
+      "basis": "「COEIROINK」と合成音声名を含むクレジット必須。商用はキャラごと（法人商用要相談6名）。出典 https://coeiroink.com/terms",
+      "format": "COEIROINK:{speaker}",
+      "required": true
+    },
+    "AquesTalk": {
+      "basis": "表記は明示義務ではない。個人非営利以外は使用ライセンスが必要。出典 https://www.a-quest.com/faq.html",
+      "format": "AquesTalk",
+      "required": false
+    },
+    "OpenJTalk": {
+      "basis": "エンジンに指定形式なし。CC BY音響モデルは話者・権利者・ライセンス表示が要る（個別確認）",
+      "format": "Open JTalk",
+      "required": false
+    },
+    "Piper": {
+      "basis": "統一形式なし。ボイスのMODEL_CARDと学習チェーンで個別確認。確認できるまでクレジットを推測で作らない",
+      "format": null,
+      "required": null
+    },
+    "Kokoro": {
+      "basis": "Apache-2.0、指定形式なし。日本語4話者等CC BY由来は出典表示を足すのが安全側",
+      "format": "Kokoro-82M:{speaker}",
+      "required": false
+    },
+    "Style-Bert-VITS2": {
+      "basis": "共通形式なし、モデルごと。小春音アミ／あみたろは必須形式あり、JVNVはCC BY-SA 4.0",
+      "format": null,
+      "required": null,
+      "speaker_credit_overrides": {
+        "小春音アミ": "Style-BertVITS2モデル: 小春音アミ、あみたろの声素材工房 (https://amitaro.net/)"
+      }
+    },
+    "piper-plus": {
+      "basis": "共通形式なし、モデルごと。つくよみちゃんは必須形式あり",
+      "format": null,
+      "required": null,
+      "speaker_credit_overrides": {
+        "つくよみちゃん": "Piper Plus:つくよみちゃん"
+      }
+    }
+  },
+  "speakers": {
+    "0": {
+      "basis": "VOICES.md: サチコの声と分かる形＋AI合成音声と分かる形",
+      "credit": "AI音声:サチコ（Irodori-TTS）"
+    },
+    "10": {
+      "basis": "VOICES.md: ホムペくんの声と分かる形＋AI合成音声と分かる形",
+      "credit": "AI音声:ホムペくん（Irodori-TTS）"
+    },
+    "350000": {
+      "basis": "Apache-2.0。表記指定なし、好意のクレジット",
+      "credit": "chibi-tts:mio"
+    },
+    "350001": {
+      "basis": "Apache-2.0。表記指定なし、好意のクレジット",
+      "credit": "chibi-tts:yamato"
+    },
+    "900001": {
+      "basis": "規則なし。出さない",
+      "credit": null
+    }
+  },
+  "version": 2
+}
