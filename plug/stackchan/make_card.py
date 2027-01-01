@@ -50,7 +50,7 @@ def join_chunks(chunks):
     mime = None
     parts = []
     for c in chunks:
-        m = re.match(r"data:([^;,]+);base64,(.*)$", c, re.S)
+        m = re.match(r"data:([^,]+);base64,(.*)$", c, re.S)
         if not m:
             raise SystemExit("音声チャンクの形式が想定と違います")
         if mime is None:
@@ -153,8 +153,9 @@ def main():
     tag_list = [[round(n / max(1, len(text)), 4), name] for n, name in tags]
     sentences = split_speech_chunks(text)
     if ws_voice:
-        # 音声生成なし。長さは文字数から見積もり、口はカード側タイマーで動かす
-        durs = [round(max(0.8, len(x) / 7), 3) for x in sentences]
+        # 音声生成なし。長さは文字数から見積もり（実測でカード側が補正）、
+        # 口はカード側タイマーで動かす
+        durs = [round(max(0.8, len(x) / 5.5), 3) for x in sentences]
         peaks = []
         for d in durs:
             for i in range(max(1, int(d * 1000 / BUCKET_MS))):
@@ -189,14 +190,28 @@ def main():
         speakers += vv_shelves.styles()
     except Exception:
         pass
-    # ロック状態は通常版と同じ state-<chat>.json の fixedSpeaker を参照
-    fixed = None
-    chat = os.environ.get("MINI_PANEL_CHAT") or ""
-    if chat:
-        try:
-            fixed = json.loads((NORMAL / f"state-{chat}.json").read_text(encoding="utf-8")).get("fixedSpeaker")
-        except Exception:
-            fixed = None
+    # ロック状態は話者選択と同じ経路で引き継ぐ:
+    # MINI_PANEL_WIDGET_STATE（直前カード状態、履歴ID照合つき）→
+    # state-<chat>.json（sync_state.pyの同期先）の順。
+    # 直前カードでロックした fixedSpeaker を新しいカードへ渡す。
+    chat = os.environ.get("MINI_PANEL_CHAT", "").strip() or "default"
+    state = {}
+    sp = NORMAL / f"state-{chat}.json"
+    if sp.exists():
+        try: state = json.loads(sp.read_text(encoding="utf-8"))
+        except Exception: state = {}
+    ws = os.environ.get("MINI_PANEL_WIDGET_STATE")
+    if ws:
+        try: incoming = json.loads(ws)
+        except Exception: incoming = {}
+        last_p = NORMAL / f"last-history-{chat}.txt"
+        last = last_p.read_text().strip() if last_p.exists() else ""
+        if not last or str(incoming.get("historyId") or "") == last:
+            for k in ("speakerId", "fixedSpeaker", "emoticonOn", "faceName"):
+                if k in incoming: state[k] = incoming[k]
+    fixed = state.get("fixedSpeaker")
+    face_name = state.get("faceName") if state.get("faceName") in ("simple","dog","deal-with-it") else a.face
+    emoticon_on = state.get("emoticonOn") is not False
     cur_speaker = a.speaker if ws_voice else speaker_id
     if fixed is not None and str(fixed) != str(cur_speaker):
         fixed = None
@@ -211,7 +226,8 @@ def main():
             .replace("__TAGS__", json.dumps(tag_list))
             .replace("__SENTENCES__", json_for_script(sentences))
             .replace("__HID__", json_for_script(a.history_id))
-            .replace("__FACE__", json_for_script(a.face))
+            .replace("__FACE__", json_for_script(face_name))
+            .replace("__EMOTICON_ON__", json_for_script(emoticon_on))
             .replace("__WS_VOICE__", json_for_script(ws_voice))
             .replace("__SPEAKERS__", json_for_script(speakers))
             .replace("__CUR_SPEAKER__", json_for_script(cur_speaker))

@@ -79,23 +79,36 @@ function measure(){tickW=tick.scrollWidth;}
 measure(); if(document.fonts&&document.fonts.ready)document.fonts.ready.then(measure);
 var face=new HonkeFace(document.getElementById('face'));
 var FACES=['simple','dog','deal-with-it'],faceName=__FACE__;
+face.emoticonOn=__EMOTICON_ON__;
 face.setFace(faceName);
 var faceBtn=document.getElementById('face-btn');faceBtn.textContent='顔: '+faceName;
-var emoBtn=document.getElementById('emo-btn'),emoImg=document.getElementById('emo-img');emoBtn.addEventListener('click',function(ev){ev.stopPropagation();face.emoticonOn=!face.emoticonOn;emoBtn.setAttribute('aria-pressed',face.emoticonOn?'true':'false');emoImg.style.opacity=face.emoticonOn?'1':'0.35';emoImg.style.filter=face.emoticonOn?'':'grayscale(1)';});
-faceBtn.addEventListener('click',function(ev){ev.stopPropagation();faceName=FACES[(FACES.indexOf(faceName)+1)%FACES.length];face.setFace(faceName);faceBtn.textContent='顔: '+faceName;});
+var emoBtn=document.getElementById('emo-btn'),emoImg=document.getElementById('emo-img');emoBtn.setAttribute('aria-pressed',face.emoticonOn?'true':'false');emoImg.style.opacity=face.emoticonOn?'1':'0.35';emoImg.style.filter=face.emoticonOn?'':'grayscale(1)';emoBtn.addEventListener('click',function(ev){ev.stopPropagation();face.emoticonOn=!face.emoticonOn;emoBtn.setAttribute('aria-pressed',face.emoticonOn?'true':'false');emoImg.style.opacity=face.emoticonOn?'1':'0.35';emoImg.style.filter=face.emoticonOn?'':'grayscale(1)';saveState({emoticonOn:face.emoticonOn});});
+faceBtn.addEventListener('click',function(ev){ev.stopPropagation();faceName=FACES[(FACES.indexOf(faceName)+1)%FACES.length];face.setFace(faceName);faceBtn.textContent='顔: '+faceName;saveState({faceName:faceName});});
 var emotion='neutral', emotionUntil=0, nextRandom=performance.now()+8000, tagIdx=0;
 var amp=0;
 function elapsed(){return WS_VOICE?vt:(audio.currentTime||0);}
 function sentenceIdx(sec){var acc=0;for(var i=0;i<DURS.length;i++){if(sec<acc+(DURS[i]||0))return i;acc+=DURS[i]||0;}return Math.max(0,DURS.length-1);}
 var vt=0,lastNow=performance.now(),seeking=false,holdSync=false;
 var syncTarget=-1,syncAt=0;
+// システムボイスは実音声の現在位置が取れない。文ごとの onstart/onend を
+// 錨にして表示時計を進める（見積もり総尺だけで進めると、言い終わる前に
+// バーが右端へ着く）。文の途中では文末の手前で止め、onend で文末へ
+// 合わせ、実測した長さで残りの文の見積もりを補正する。
+var wsAnchorVt=0,wsAnchorAt=0;
+function wsSentenceStart(i){var acc=0;for(var j=0;j<i;j++)acc+=DURS[j]||0;return acc;}
 function fmt(s){s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+('0'+(s%60)).slice(-2);}
 function draw(now){
   // 次のフレームを先に予約する。描画で例外が出てもループが死なない
   // （例外で止まると音だけ出て顔・字幕・シークバーが固まる）
   requestAnimationFrame(draw);
   var dt=Math.min(0.1,(now-lastNow)/1000);lastNow=now;
-  if(playing){
+  if(playing&&WS_VOICE){
+    if(wsAnchorAt){
+      var wsDur=DURS[wsIdx]||0;
+      var wsElapsed=(now-wsAnchorAt)/1000*rate;
+      vt=wsAnchorVt+Math.min(wsElapsed,Math.max(0,wsDur-0.05));
+    }
+  }else if(playing){
     vt+=dt*rate;
     var target=elapsed();
     if(target!==syncTarget){syncTarget=target;syncAt=now;}
@@ -205,8 +218,21 @@ function wsSpeakFrom(i){
     var u=new SpeechSynthesisUtterance(SENTENCES[wsIdx]);
     var v=wsVoiceObj(); if(v){u.voice=v;u.lang=v.lang||'ja-JP';}else u.lang='ja-JP';
     u.rate=rate;
-    u.onstart=function(){if(gen===wsGen){playing=true;started=true;holdSync=false;lastNow=performance.now();}};
-    u.onend=function(){if(gen===wsGen){wsIdx++;next();}};
+    wsAnchorVt=wsSentenceStart(wsIdx);wsAnchorAt=0;vt=wsAnchorVt;
+    u.onstart=function(){if(gen===wsGen){playing=true;started=true;holdSync=false;lastNow=performance.now();wsAnchorAt=performance.now();vt=wsAnchorVt;}};
+    u.onend=function(){if(gen===wsGen){
+      if(wsAnchorAt){
+        var actual=(performance.now()-wsAnchorAt)/1000*rate;
+        var est=DURS[wsIdx]||actual;
+        if(actual>0.2&&est>0){
+          var ratio=Math.max(0.5,Math.min(2.5,actual/est));
+          DURS[wsIdx]=actual;
+          for(var j=wsIdx+1;j<DURS.length;j++)DURS[j]*=ratio;
+          total=DURS.reduce(function(a,b){return a+b;},0);
+        }
+      }
+      wsIdx++;vt=wsSentenceStart(wsIdx);wsAnchorVt=vt;wsAnchorAt=0;next();
+    }};
     u.onerror=function(){if(gen===wsGen){playing=false;}};
     try{speechSynthesis.speak(u);}catch(e){playing=false;}
   }
@@ -242,7 +268,7 @@ audio.addEventListener('ended',function(){if(loop)playAt(0);else{playing=false;s
 function toggle(){
   if(WS_VOICE){
     if(playing){try{speechSynthesis.pause();}catch(e){}playing=false;}
-    else if(started&&vt<total){try{speechSynthesis.resume();}catch(e){}playing=true;lastNow=performance.now();}
+    else if(started&&vt<total){try{speechSynthesis.resume();}catch(e){}playing=true;lastNow=performance.now();if(wsAnchorAt)wsAnchorAt=performance.now()-Math.max(0,vt-wsAnchorVt)/rate*1000;}
     else playAt(0);
     return;
   }
