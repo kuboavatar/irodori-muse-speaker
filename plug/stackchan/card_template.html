@@ -155,7 +155,7 @@ function wsSpeakFrom(i){
     var u=new SpeechSynthesisUtterance(SENTENCES[wsIdx]);
     var v=wsVoiceObj(); if(v){u.voice=v;u.lang=v.lang||'ja-JP';}else u.lang='ja-JP';
     u.rate=rate;
-    u.onstart=function(){if(gen===wsGen){playing=true;started=true;holdSync=false;lastNow=performance.now();if(window.__stackMarkPlayed)window.__stackMarkPlayed();}};
+    u.onstart=function(){if(gen===wsGen){playing=true;started=true;holdSync=false;lastNow=performance.now();}};
     u.onend=function(){if(gen===wsGen){wsIdx++;next();}};
     u.onerror=function(){if(gen===wsGen){playing=false;}};
     try{speechSynthesis.speak(u);}catch(e){playing=false;}
@@ -163,7 +163,7 @@ function wsSpeakFrom(i){
   // cancel直後のspeakが落ちる端末向けに少し置く
   setTimeout(next,60);
 }
-function playAt(sec,onFail){
+function playAt(sec){
   if(WS_VOICE){
     idx=sentenceIdx(sec);vt=sec;
     tagIdx=0;while(tagIdx<TAGS.length&&total&&sec/total>=TAGS[tagIdx][0])tagIdx++;
@@ -187,9 +187,9 @@ function playAt(sec,onFail){
   if(audio.readyState>=1)seek();
   else audio.addEventListener('loadedmetadata',seek,{once:true});
   var pr;
-  try{pr=audio.play();}catch(e){playing=false;holdSync=false;if(onFail)onFail();return;}
-  if(pr&&pr.then)pr.then(function(){playing=true;started=true;lastNow=performance.now();if(window.__stackMarkPlayed)window.__stackMarkPlayed();})
-    .catch(function(){playing=false;holdSync=false;if(onFail)onFail();});
+  try{pr=audio.play();}catch(e){playing=false;holdSync=false;return;}
+  if(pr&&pr.then)pr.then(function(){playing=true;started=true;lastNow=performance.now();})
+    .catch(function(){playing=false;holdSync=false;});
   else{playing=true;started=true;lastNow=performance.now();}
 }
 ensureAudio();
@@ -366,23 +366,13 @@ function saveState(patch){
     syncLock();
   });
 })();
-// 自動再生: 未再生のときだけ。playedは再生開始に成功してから記録する。
-// 先に消費すると、iOS等で自動再生が弾かれたときに鳴っていないのに
-// 再生済み扱いになり、二度と自動再生しない（通常版PR #2と同じ直し）。
-// 弾かれた場合は少し待って再試行する。
+// 自動再生: Ultraと同じく、最新かつ未再生のときだけ。表示時点で
+// 再生済みを記録してから鳴らし、二度と自動では喋らない
+// （再生済み記録のタイミングは変えない。弾かれた場合は再生ボタンで鳴らす）。
 var decided=false;
 function decide(st){if(decided)return;decided=true;st=st||{};
-  if(st.played)return;
-  var marked=false;
-  window.__stackMarkPlayed=function(){if(marked)return;marked=true;
-    saveState({played:true});};
-  audio.addEventListener('playing',function(){window.__stackMarkPlayed();},{once:true});
-  var tries=0;
-  function attempt(){
-    if(playing||started)return;
-    playAt(0,function(){if(++tries<=6)setTimeout(attempt,700);});
-  }
-  setTimeout(attempt,400);}
+  if(!st.played){saveState({played:true});
+    setTimeout(function(){if(!playing)playFrom(0);},400);}}
 try{window.addEventListener('hatch-widget-state',function(ev){decide(ev&&ev.detail&&ev.detail.state);});}catch(e){}
 setTimeout(function(){var st={};try{st=window.hatchWidget.getState({played:false})||{};}catch(e){}decide(st);},2500);
 </script>
