@@ -70,7 +70,7 @@ def fine_peaks_and_durs(wav_paths):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--text-file", type=Path, required=True)
-    ap.add_argument("--speaker", type=int, required=True)
+    ap.add_argument("--speaker", required=True, help="話者番号、または ws:<声の名前>")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--history-id", required=True)
     ap.add_argument("--credit", default=None, help="文書生成スキル確定分のクレジット。無ければ話者番号から自動組み立て")
@@ -83,33 +83,39 @@ def main():
     # 1MB上限の事前見積もり: 音声はMP3 32kbps／opus 24kbpsのbase64埋め込み。
     # 読み上げ速度を速め（7文字/秒）に見積もっても上限を超える長文は、
     # 生成前に止める（生成後の実測チェックも残す）。
+    ws_voice = a.speaker[3:] if str(a.speaker).startswith("ws:") else ""
+    speaker_id = None if ws_voice else int(a.speaker)
     bps = 3000 if a.format == "opus" else 4000
-    est_bytes = len(clean) / 7 * bps * 4 / 3 + 30000
+    est_bytes = 30000 if ws_voice else len(clean) / 7 * bps * 4 / 3 + 30000
     if est_bytes > 1_000_000:
         raise SystemExit(
             f"文が長すぎます（{len(clean)}文字、カード上限1MBの見積もり超過）。"
             "文を短くしてください。")
-    clean_file = a.out.with_suffix(".clean.txt")
-    clean_file.parent.mkdir(parents=True, exist_ok=True)
-    clean_file.write_text(clean, encoding="utf-8")
-    tmp = a.out.with_suffix(".ultra-tmp.html")
-    try:
-        env = dict(os.environ, MINI_PANEL_CHAT="ultra")
-        r = subprocess.run(
-            [sys.executable, str(NORMAL / "make_ultra.py"), "--text-file", str(clean_file.resolve()),
-             "--speaker", str(a.speaker), "--out", str(tmp), "--history-id", a.history_id,
-             "--format", a.format],
-            capture_output=True, text=True, env=env)
-        if r.returncode:
-            raise SystemExit((r.stderr or r.stdout).strip())
-        ultra_html = tmp.read_text(encoding="utf-8")
-    finally:
-        clean_file.unlink(missing_ok=True)
-        tmp.unlink(missing_ok=True)
-    m = re.search(r"var CHUNKS=(\[.*?\]), PEAKS=", ultra_html, re.S)
-    if not m:
-        raise SystemExit("Ultraカードから音声チャンクを取り出せませんでした")
-    chunks = json.loads(m.group(1))
+    chunks = []
+    chunks_json = "[]"
+    if not ws_voice:
+        clean_file = a.out.with_suffix(".clean.txt")
+        clean_file.parent.mkdir(parents=True, exist_ok=True)
+        clean_file.write_text(clean, encoding="utf-8")
+        tmp = a.out.with_suffix(".ultra-tmp.html")
+        try:
+            env = dict(os.environ, MINI_PANEL_CHAT="ultra")
+            r = subprocess.run(
+                [sys.executable, str(NORMAL / "make_ultra.py"), "--text-file", str(clean_file.resolve()),
+                 "--speaker", str(speaker_id), "--out", str(tmp), "--history-id", a.history_id,
+                 "--format", a.format],
+                capture_output=True, text=True, env=env)
+            if r.returncode:
+                raise SystemExit((r.stderr or r.stdout).strip())
+            ultra_html = tmp.read_text(encoding="utf-8")
+        finally:
+            clean_file.unlink(missing_ok=True)
+            tmp.unlink(missing_ok=True)
+        m = re.search(r"var CHUNKS=(\[.*?\]), PEAKS=", ultra_html, re.S)
+        if not m:
+            raise SystemExit("Ultraカードから音声チャンクを取り出せませんでした")
+        chunks_json = m.group(1)
+        chunks = json.loads(chunks_json)
 
     tags, text, pos = [], "", 0
     for tm in TAG_RE.finditer(raw):
@@ -120,23 +126,30 @@ def main():
     text = text.strip()
     tag_list = [[round(n / max(1, len(text)), 4), name] for n, name in tags]
     sentences = split_speech_chunks(text)
-    # 文分割と音声チャンクの対応確認: 数がずれると吹き出し・波形が合わない
-    if len(chunks) != len(sentences):
-        raise SystemExit(
-            f"文分割と音声チャンクの数が合いません"
-            f"（文{len(sentences)} / チャンク{len(chunks)}）。")
-    wavs = [cache_path(a.speaker, 1.0, c, conversation="ultra") for c in sentences]
-    missing = [str(w) for w in wavs if not w.exists()]
-    if missing:
-        raise SystemExit(
-            "音声キャッシュが見つかりません（conversation=ultra、速度1.0前提）: "
-            + ", ".join(missing[:3]))
-    peaks, durs = fine_peaks_and_durs(wavs)
+    if ws_voice:
+        # 音声生成なし。長さは文字数から見積もり、口はカード側タイマーで動かす
+        durs = [round(max(0.8, len(x) / 7), 3) for x in sentences]
+        peaks = []
+        for d in durs:
+            for i in range(max(1, int(d * 1000 / BUCKET_MS))):
+                peaks.append(round(0.35 + 0.45 * abs(((i * 37) % 10) / 10 - 0.5) * 2, 3))
+    else:
+        if len(chunks) != len(sentences):
+            raise SystemExit(
+                f"文分割と音声チャンクの数が合いません"
+                f"（文{len(sentences)} / チャンク{len(chunks)}）。")
+        wavs = [cache_path(speaker_id, 1.0, c, conversation="ultra") for c in sentences]
+        missing = [str(w) for w in wavs if not w.exists()]
+        if missing:
+            raise SystemExit(
+                "音声キャッシュが見つかりません（conversation=ultra、速度1.0前提）: "
+                + ", ".join(missing[:3]))
+        peaks, durs = fine_peaks_and_durs(wavs)
 
     face_js = (ROOT / "face.js").read_text(encoding="utf-8")
     html = ((ROOT / "card_template.html").read_text(encoding="utf-8")
             .replace("__FACE_JS__", face_js)
-            .replace("__CHUNKS__", m.group(1))
+            .replace("__CHUNKS__", chunks_json)
             .replace("__PEAKS__", json.dumps(peaks))
             .replace("__DURS__", json.dumps(durs))
             .replace("__TEXT__", json_for_script(text))
@@ -145,7 +158,8 @@ def main():
             .replace("__SENTENCES__", json_for_script(sentences))
             .replace("__HID__", json_for_script(a.history_id))
             .replace("__FACE__", json_for_script(a.face))
-            .replace("__CREDIT__", html_lib.escape(credit_line(a.speaker, a.credit))))
+            .replace("__WS_VOICE__", json_for_script(ws_voice))
+            .replace("__CREDIT__", html_lib.escape(a.credit or ("irodori-muse-speaker (MIT) / 顔: stack-chan/stack-chan (Apache-2.0) / WebSpeech: " + ws_voice if ws_voice else credit_line(speaker_id, a.credit)))))
     size = len(html.encode("utf-8"))
     if size > 1_000_000:
         raise SystemExit("カードが上限1MBを超えています。文を短くしてください。")

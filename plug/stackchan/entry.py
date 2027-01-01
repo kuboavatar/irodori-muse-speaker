@@ -25,7 +25,7 @@ NORMAL = Path(os.environ["MINI_PLAYER_ROOT"]).expanduser() if os.environ.get("MI
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--text-file", type=Path, required=True)
-    ap.add_argument("--speaker", type=int, required=True)
+    ap.add_argument("--speaker", required=True, help="話者番号、または ws:<声の名前>（端末のWebSpeech）")
     ap.add_argument("--credit", default=None)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--history-id", required=True)
@@ -50,6 +50,8 @@ def main():
     clean_file = a.out.with_suffix(".fallback.clean.txt")
     clean_file.parent.mkdir(parents=True, exist_ok=True)
     clean_file.write_text(clean, encoding="utf-8")
+    if str(a.speaker).startswith("ws:"):
+        raise SystemExit((r.stderr or r.stdout).strip() or "stackchan plug failed")
     env = dict(os.environ, MINI_PANEL_CHAT="ultra")
     r2 = subprocess.run(
         [sys.executable, str(NORMAL / "make_ultra.py"), "--text-file", str(clean_file),

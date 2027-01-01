@@ -34,7 +34,7 @@
 __FACE_JS__
 </script>
 <script>
-var CHUNKS=__CHUNKS__, PEAKS=__PEAKS__, DURS=__DURS__, TEXT=__TEXT__, BUCKET=__BUCKET__, TAGS=__TAGS__, SENTENCES=__SENTENCES__, HID=__HID__;
+var CHUNKS=__CHUNKS__, PEAKS=__PEAKS__, DURS=__DURS__, TEXT=__TEXT__, BUCKET=__BUCKET__, TAGS=__TAGS__, SENTENCES=__SENTENCES__, HID=__HID__, WS_VOICE=__WS_VOICE__;
 var total=DURS.reduce(function(a,b){return a+b;},0);
 var idx=0, audio=new Audio(), playing=false, started=false, rate=1, loop=false;
 var tick=document.getElementById('tick'), ticker=document.getElementById('ticker');
@@ -50,7 +50,7 @@ var emoBtn=document.getElementById('emo-btn'),emoImg=document.getElementById('em
 faceBtn.addEventListener('click',function(ev){ev.stopPropagation();faceName=FACES[(FACES.indexOf(faceName)+1)%FACES.length];face.setFace(faceName);faceBtn.textContent='顔: '+faceName;});
 var emotion='neutral', emotionUntil=0, nextRandom=performance.now()+8000, tagIdx=0;
 var amp=0;
-function elapsed(){return audio.currentTime||0;}
+function elapsed(){return WS_VOICE?vt:(audio.currentTime||0);}
 function sentenceIdx(sec){var acc=0;for(var i=0;i<DURS.length;i++){if(sec<acc+(DURS[i]||0))return i;acc+=DURS[i]||0;}return Math.max(0,DURS.length-1);}
 var vt=0,lastNow=performance.now(),seeking=false,holdSync=false;
 var syncTarget=-1,syncAt=0;
@@ -70,7 +70,7 @@ function draw(now){
     // currentTimeの報告が800ms以上止まったときだけ、後ろへの寄せを止めて
     // vtを進め続ける（報告停止で固まらないため）。
     // 新しい音が実際に鳴り出す(playing)までは寄せない（holdSync）
-    if(!holdSync){
+    if(!WS_VOICE&&!holdSync){
       var diff=target-vt;
       if(Math.abs(diff)>0.6)vt=target;
       else if(diff>0)vt+=diff*0.2;
@@ -81,7 +81,7 @@ function draw(now){
   var p=total?vt/total:0;
   // 口: 本家は再生音声のレベル連動。波形の山から開きを算出する
   var targetAmp=0;
-  if(playing){var bi=Math.floor(vt*1000/BUCKET);targetAmp=PEAKS[Math.min(PEAKS.length-1,Math.max(0,bi))]||0;}
+  if(playing){var bi=Math.floor(vt*1000/BUCKET);targetAmp=PEAKS[Math.min(PEAKS.length-1,Math.max(0,bi))]||0;if(WS_VOICE)targetAmp=0.25+0.55*Math.abs(Math.sin(now/110));}
   amp+=(targetAmp-amp)*0.45;
   face.setMouth(Math.min(1,amp));
   while(tagIdx<TAGS.length&&total&&vt/total>=TAGS[tagIdx][0]){
@@ -112,12 +112,39 @@ requestAnimationFrame(draw);
 // iPhoneでは文ごとにaudio.srcを切り替えると切り替えのたびに止まって聞こえる。
 // MP3はフレームの連結で1本のストリームになる（保存も同じ連結）。
 var audioUrl='';
-function ensureAudio(){if(!audio.src){audioUrl=URL.createObjectURL(audioBlob());audio.src=audioUrl;audio.preload='auto';}}
+function ensureAudio(){if(WS_VOICE||!CHUNKS.length)return;if(!audio.src){audioUrl=URL.createObjectURL(audioBlob());audio.src=audioUrl;audio.preload='auto';audio.playsInline=true;try{audio.load();}catch(e){}}}
 function playFrom(i){
   var sec=0;for(var j=0;j<i;j++)sec+=DURS[j]||0;
   playAt(sec);
 }
-function playAt(sec){
+var wsGen=0, wsIdx=0;
+function wsVoiceObj(){try{var vs=speechSynthesis.getVoices()||[];for(var i=0;i<vs.length;i++)if(vs[i].name===WS_VOICE)return vs[i];for(var j=0;j<vs.length;j++)if((vs[j].lang||'').indexOf('ja')===0)return vs[j];}catch(e){}return null;}
+function wsSpeakFrom(i){
+  var gen=++wsGen; wsIdx=i;
+  try{speechSynthesis.cancel();}catch(e){}
+  function next(){
+    if(gen!==wsGen)return;
+    if(wsIdx>=SENTENCES.length){playing=false;started=false;vt=total;if(loop)playAt(0);return;}
+    var u=new SpeechSynthesisUtterance(SENTENCES[wsIdx]);
+    var v=wsVoiceObj(); if(v){u.voice=v;u.lang=v.lang||'ja-JP';}else u.lang='ja-JP';
+    u.rate=rate;
+    u.onstart=function(){if(gen===wsGen){playing=true;started=true;holdSync=false;lastNow=performance.now();if(window.__stackMarkPlayed)window.__stackMarkPlayed();}};
+    u.onend=function(){if(gen===wsGen){wsIdx++;next();}};
+    u.onerror=function(){if(gen===wsGen){playing=false;}};
+    try{speechSynthesis.speak(u);}catch(e){playing=false;}
+  }
+  // cancel直後のspeakが落ちる端末向けに少し置く
+  setTimeout(next,60);
+}
+function playAt(sec,onFail){
+  if(WS_VOICE){
+    idx=sentenceIdx(sec);vt=sec;
+    tagIdx=0;while(tagIdx<TAGS.length&&total&&sec/total>=TAGS[tagIdx][0])tagIdx++;
+    if(sec===0)emotion='neutral';
+    playing=true;started=true;holdSync=false;lastNow=performance.now();
+    wsSpeakFrom(idx);
+    return;
+  }
   idx=sentenceIdx(sec);vt=sec;
   tagIdx=0;while(tagIdx<TAGS.length&&total&&sec/total>=TAGS[tagIdx][0])tagIdx++;
   if(sec===0)emotion='neutral';
@@ -132,15 +159,23 @@ function playAt(sec){
   var seek=function(){try{if(Math.abs((audio.currentTime||0)-sec)>0.25)audio.currentTime=sec;}catch(e){}};
   if(audio.readyState>=1)seek();
   else audio.addEventListener('loadedmetadata',seek,{once:true});
-  var pr=audio.play();
-  if(pr&&pr.then)pr.then(function(){playing=true;started=true;lastNow=performance.now();})
-    .catch(function(){playing=false;holdSync=false;});
+  var pr;
+  try{pr=audio.play();}catch(e){playing=false;holdSync=false;if(onFail)onFail();return;}
+  if(pr&&pr.then)pr.then(function(){playing=true;started=true;lastNow=performance.now();if(window.__stackMarkPlayed)window.__stackMarkPlayed();})
+    .catch(function(){playing=false;holdSync=false;if(onFail)onFail();});
   else{playing=true;started=true;lastNow=performance.now();}
 }
 ensureAudio();
+if(WS_VOICE){try{speechSynthesis.getVoices();speechSynthesis.onvoiceschanged=function(){};}catch(e){}}
 audio.addEventListener('playing',function(){holdSync=false;});
 audio.addEventListener('ended',function(){if(loop)playAt(0);else{playing=false;started=false;}});
 function toggle(){
+  if(WS_VOICE){
+    if(playing){try{speechSynthesis.pause();}catch(e){}playing=false;}
+    else if(started&&vt<total){try{speechSynthesis.resume();}catch(e){}playing=true;lastNow=performance.now();}
+    else playAt(0);
+    return;
+  }
   if(playing){audio.pause();playing=false;}
   // 終わりまで再生した後は、もう一度押したら先頭から。
   // そのままaudio.play()すると最後の文だけ鳴り、vtが末尾に張り付いて
@@ -157,9 +192,9 @@ seekEl.addEventListener('change',function(ev){ev.stopPropagation();seeking=false
 seekEl.addEventListener('pointerup',function(){seeking=false;});
 document.getElementById('play-btn').addEventListener('click',function(ev){ev.stopPropagation();toggle();});
 document.getElementById('loop-btn').addEventListener('click',function(ev){ev.stopPropagation();loop=!loop;ev.currentTarget.setAttribute('aria-pressed',loop?'true':'false');});
-document.getElementById('stop-btn').addEventListener('click',function(ev){ev.stopPropagation();audio.pause();playing=false;started=false;idx=0;vt=0;tagIdx=0;try{audio.currentTime=0;}catch(e){}});
+document.getElementById('stop-btn').addEventListener('click',function(ev){ev.stopPropagation();if(WS_VOICE){wsGen++;try{speechSynthesis.cancel();}catch(e){}}audio.pause();playing=false;started=false;idx=0;vt=0;tagIdx=0;try{audio.currentTime=0;}catch(e){}});
 
-document.getElementById('speed-btn').addEventListener('click',function(ev){ev.stopPropagation();var rates=[1,1.25,1.5,2,0.75];rate=rates[(rates.indexOf(rate)+1)%rates.length];audio.playbackRate=rate;ev.currentTarget.textContent=rate+'×';});
+document.getElementById('speed-btn').addEventListener('click',function(ev){ev.stopPropagation();var rates=[1,1.25,1.5,2,0.75];rate=rates[(rates.indexOf(rate)+1)%rates.length];audio.playbackRate=rate;ev.currentTarget.textContent=rate+'×';if(WS_VOICE&&playing)wsSpeakFrom(sentenceIdx(vt));});
 // 顔タップ: 真ん中=一時停止/再生、上=こまった顔、下=ねむい、左=かなしい、右=うれしい
 face.canvas.addEventListener('click',function(ev){
   var r=face.canvas.getBoundingClientRect();
@@ -176,15 +211,28 @@ function audioBlob(){var parts=CHUNKS.map(function(c){var b=atob(c.split(',')[1]
 function isPhone(blob){var ua=navigator.userAgent||'';var ios=/iPhone|iPad|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);var coarse=!!(window.matchMedia&&matchMedia('(pointer: coarse)').matches);if(!ios||!coarse||!navigator.canShare)return false;try{var file=new File([blob||audioBlob()],audioName(),{type:audioMime()});return navigator.canShare({files:[file]});}catch(e){return false;}}
 function clearSaveMenu(){saveShare.textContent='ダウンロード';saveLink.textContent='右クリックで保存';saveClose.textContent='閉じる';if(saveUrl){URL.revokeObjectURL(saveUrl);saveUrl='';}saveLink.removeAttribute('href');}
 function openSaveMenu(){clearSaveMenu();var blob=audioBlob();saveLink.download=audioName();var phone=isPhone(blob);if(!phone){saveUrl=URL.createObjectURL(blob);saveLink.href=saveUrl;}saveShare.style.display=phone?'':'none';saveLink.style.display=phone?'none':'';saveMenu.style.display='flex';}
+if(WS_VOICE||!CHUNKS.length)document.getElementById('save-btn').style.display='none';
 document.getElementById('save-btn').addEventListener('click',function(ev){ev.stopPropagation();if(!CHUNKS.length)return;openSaveMenu();});
 saveClose.addEventListener('click',function(){saveMenu.style.display='none';clearSaveMenu();});
 saveShare.addEventListener('click',async function(){try{var file=new File([audioBlob()],audioName(),{type:audioMime()});await navigator.share({files:[file]});saveShare.textContent='保存済み';}catch(e){saveShare.textContent=(e&&e.name==='AbortError')?'ダウンロード':'保存失敗';}});
 saveLink.addEventListener('dragstart',function(ev){try{ev.dataTransfer.setData('DownloadURL',audioMime()+':'+audioName()+':'+saveLink.href);ev.dataTransfer.setData('text/uri-list',saveLink.href);}catch(e){}});
-// 自動再生: Ultraと同じく、最新かつ未再生のときだけ。再生したら記録して二度と自動では喋らない
+// 自動再生: 未再生のときだけ。playedは再生開始に成功してから記録する。
+// 先に消費すると、iOS等で自動再生が弾かれたときに鳴っていないのに
+// 再生済み扱いになり、二度と自動再生しない（通常版PR #2と同じ直し）。
+// 弾かれた場合は少し待って再試行する。
 var decided=false;
 function decide(st){if(decided)return;decided=true;st=st||{};
-  if(!st.played){try{window.hatchWidget.setState(Object.assign({},st,{played:true,historyId:HID}));}catch(e){}
-    setTimeout(function(){if(!playing)playFrom(0);},400);}}
+  if(st.played)return;
+  var marked=false;
+  window.__stackMarkPlayed=function(){if(marked)return;marked=true;
+    try{window.hatchWidget.setState(Object.assign({},st,{played:true,historyId:HID}));}catch(e){}};
+  audio.addEventListener('playing',function(){window.__stackMarkPlayed();},{once:true});
+  var tries=0;
+  function attempt(){
+    if(playing||started)return;
+    playAt(0,function(){if(++tries<=6)setTimeout(attempt,700);});
+  }
+  setTimeout(attempt,400);}
 try{window.addEventListener('hatch-widget-state',function(ev){decide(ev&&ev.detail&&ev.detail.state);});}catch(e){}
 setTimeout(function(){var st={};try{st=window.hatchWidget.getState({played:false})||{};}catch(e){}decide(st);},2500);
 </script>
