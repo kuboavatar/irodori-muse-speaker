@@ -226,6 +226,16 @@ exec python3 /path/to/irodori-muse-speaker/tts_bridges.py piper --port 50033
 
 ## 変更履歴
 
+- **2027-01-01**:
+  - スタックチャンプラグ（`plug/stackchan/`）を同梱しました。明示指定
+    （`MINI_PANEL_STACKCHAN=1`）のときだけ、顔描画・字幕・吹き出し付きの
+    カードを生成します（🎨巡回・状態には乗せません）。表情タグ
+    `[happy]` 等は字幕・読み上げに出さず表情だけに効きます。
+    失敗時は通常カードに落とします。顔は simple / dog / deal-with-it の
+    3種切り替え、表情の飾り（ハート・涙・怒りマーク・泡）とその
+    オンオフ、シークバー、再生速度、音のループ、音声形式
+    （mp3 / opus）に対応します。クレジットは credits.json の規則で
+    自動組み立てし、未確認の話者は推測で作りません。
 - **2026-12-31**:
   - VOICEVOX 互換エンジン・各種受け口（500000〜650000台、AivisCloud・AquesTalk 等）の棚分け接続、自動起動、棚の `hidden` 非表示設定に対応しました。
   - 直前カードの状態取得（`MINI_PANEL_WIDGET_STATE`）を生成の必須条件とし、WebSpeech を含む話者・設定の引き継ぎズレを解消しました。
