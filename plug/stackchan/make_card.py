@@ -16,7 +16,7 @@ plug/stackchan/ から2つ上（同梱時の通常版ルート）。
 波形の山（約40msごと）と文の長さは通常版に同等物が無い
 （同梱Ultraの peaks は表示用の136区間だけ）ため、部品内に最小限で持つ。
 """
-import argparse, html as html_lib, json, os, re, subprocess, sys, wave
+import argparse, base64, html as html_lib, json, os, re, subprocess, sys, wave
 from array import array
 from pathlib import Path
 
@@ -34,6 +34,32 @@ def json_for_script(obj):
     # </script> を含む文でもカードが壊れない形にする
     return json.dumps(obj, ensure_ascii=False).replace("</", "<\\/")
 BUCKET_MS = 40
+
+
+def join_chunks(chunks):
+    """文ごとの音声チャンクを生成時に1本のdata URIへ連結する。
+
+    文の境目で止まらない形（単一audio要素で通して再生）を保ちつつ、
+    カード側の音声の住所をUltraと同じdata URIにする。カード側で
+    Blobの住所（URL.createObjectURL）を作る形は、iPhoneで自動再生が
+    鳴らないことがあったため使わない。MP3はフレーム連結で1本の
+    ストリームになる（保存の連結と同じ）。
+    """
+    if not chunks:
+        return chunks
+    mime = None
+    parts = []
+    for c in chunks:
+        m = re.match(r"data:([^;,]+);base64,(.*)$", c, re.S)
+        if not m:
+            raise SystemExit("音声チャンクの形式が想定と違います")
+        if mime is None:
+            mime = m.group(1)
+        elif m.group(1) != mime:
+            raise SystemExit("音声チャンクの形式が混ざっています")
+        parts.append(base64.b64decode(m.group(2)))
+    joined = base64.b64encode(b"".join(parts)).decode()
+    return [f"data:{mime};base64,{joined}"]
 
 
 def fine_peaks_and_durs(wav_paths):
@@ -145,6 +171,8 @@ def main():
                 "音声キャッシュが見つかりません（conversation=ultra、速度1.0前提）: "
                 + ", ".join(missing[:3]))
         peaks, durs = fine_peaks_and_durs(wavs)
+        # 文数との照合が済んでから、埋め込む音声を1本へ連結する
+        chunks_json = json.dumps(join_chunks(chunks))
 
     # 話者一覧は通常版を参照する（スキン型は焼き込まない）。
     # 基本話者は通常版テンプレートのSTYLES、棚話者は vv_shelves.styles()
