@@ -13,7 +13,8 @@
 5. コンフィグ（`state-<chat>.json`）を用意する
 6. 写しで動作確認する
 
-※ Museの声（`900001`）や端末の声（WebSpeech）だけを使う場合は、手順 2〜4 を飛ばして構いません。
+※ Museの声（`900001`）や端末の声（WebSpeech）だけを使う場合は、手順 2〜4 を飛ばして構いません。  
+※ VOICEVOX 互換エンジン・各種受け口（500000〜650000台）を使う場合の設定は [README.md](README.md) の「VOICEVOX互換エンジン・外部受け口の設定」を参照してください。各エンジン・モデルを利用する際は、必ずそれぞれのライセンス条項・利用規約を確認してください。
 
 ## 1. ffmpeg と Python 3
 
@@ -98,10 +99,10 @@ models/chibi-yomi/   （読み推定。words.tsv を含む）
 cp state.example.json state-<chat>.json
 ```
 
-生成のときは、どのチャットの状態かを環境変数で示します。
+生成のときは、どのチャットの状態かと直前カードの状態 JSON を環境変数で示します（直前カードが無い初回だけ `MINI_PANEL_WIDGET_STATE='{}'` を渡します）。
 
 ```sh
-MINI_PANEL_CHAT=<chat> python3 make_reply.py <返事文> <要約文> <カード出力先> <履歴ID>
+MINI_PANEL_CHAT=<chat> MINI_PANEL_WIDGET_STATE='{}' python3 make_reply.py <返事文> <要約文> <カード出力先> <履歴ID>
 ```
 
 各設定項目の意味は [README.md](README.md) の「設定（コンフィグ）」を参照してください。最初は雛形のまま（自動再生オン・全文・サチコ）で構いません。話者や Lock はカード側で変えられ、その変更が次のカードへ持ち越されます。

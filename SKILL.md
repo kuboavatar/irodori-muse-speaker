@@ -1,6 +1,6 @@
 ---
 name: irodori-muse-speaker
-description: Museのチャット返事に、返事文そのものを喋るスピーカーカードを毎回貼るスキル。サチコ／ホムペくん（Irodori-TTS v5）、mio／yamato（chibi-tts）、Museの声、端末のWebSpeechから話者を選べ、最新のカードだけ自動再生する。返事を音声付きにしたいとき、スピーカーカード／ミニプレイヤーを貼るよう言われたときに使う。
+description: Museのチャット返事に、返事文そのものを喋るスピーカーカードを毎回貼るスキル。サチコ／ホムペくん（Irodori-TTS v5）、mio／yamato（chibi-tts）、Museの声、端末のWebSpeech、VOICEVOX互換エンジン・各種受け口（AivisCloud等）から話者を選べ、最新のカードだけ自動再生する。返事を音声付きにしたいとき、スピーカーカード／ミニプレイヤーを貼るよう言われたときに使う。
 ---
 
 # スピーカーカード返事スキル
@@ -45,7 +45,7 @@ description: Museのチャット返事に、返事文そのものを喋るスピ
 | --- | --- |
 | `auto` | 最新のカードを自動再生するか |
 | `mode` | `full`（全文）／`summary`（要約） |
-| `speakerId` | 選択中の話者（`0`=サチコ、`10`=ホムペくん、`350000`=mio、`350001`=yamato、`900001`=Museの声） |
+| `speakerId` | 選択中の話者（`0`=サチコ、`10`=ホムペくん、`350000`=mio、`350001`=yamato、`900001`=Museの声、`500000〜659999`=VOICEVOX互換・各受け口の棚） |
 | `speed` | 再生速度（0.8〜1.5倍） |
 | `gapMs` | 文と文の間隔。`-1` は自動 |
 | `fixedSpeaker` | Lock 中の話者。`null` は Lock なし。WebSpeech の場合は `ws:<声の名前>` |
@@ -55,7 +55,7 @@ description: Museのチャット返事に、返事文そのものを喋るスピ
 ## 最初に必ずやること
 
 このスキルが有効なチャットでは、通常の返事を書く前に必ず次を行う。  
-ユーザーがカード側で変更したことを申告する必要はない。ボタン押下でカードの状態置き場へ保存されるが、生成側のコンフィグへは自動で写らないため、次の返事の前に必ず読みに行って `sync_state.py` で写すこと。読みに行くのを省くと、スキン（シンプル含む）・話者・ロックの変更が次のカードへ反映されない。
+ユーザーがカード側で変更したことを申告する必要はない。ボタン押下でカードの状態置き場へ保存されるが、生成側のコンフィグへは自動で写らないため、次の返事の前に必ず読みに行って `MINI_PANEL_WIDGET_STATE` で `make_reply.py` へ渡すこと（付け忘れると生成は止まる。直前カードが無い初回だけ `'{}'` で通す）。
 
 1. `last-widget-<chat>.txt` から直前カードの ID を読む。
 2. その ID でカードの状態を読む。
@@ -72,11 +72,10 @@ description: Museのチャット返事に、返事文そのものを喋るスピ
 
 直前カードの状態が空で返ってきた場合は、変更なしとして進める。コンフィグの現在の値をそのまま使い、状態の引き継ぎはしない。
 
-状態の引き継ぎは `sync_state.py`、生成は `make_reply.py` を使う。実行例は `python3` と書く。chibi 用 venv がある環境では、`python3` の代わりに `.venv/bin/python` で実行する。
+状態の引き継ぎと生成は `make_reply.py` でまとめて行う（`MINI_PANEL_WIDGET_STATE` に直前カードの状態 JSON を渡す。初回のみ `'{}'`。状態だけ単独で写したいときは `sync_state.py` も使える）。実行例は `python3` と書く。chibi 用 venv がある環境では、`python3` の代わりに `.venv/bin/python` で実行する。
 
 ```sh
-MINI_PANEL_CHAT=<chat> python3 sync_state.py '<直前カードの状態JSON>'
-MINI_PANEL_CHAT=<chat> python3 make_reply.py \
+MINI_PANEL_CHAT=<chat> MINI_PANEL_WIDGET_STATE='<直前カードの状態JSON>' python3 make_reply.py \
   history/<chat>/<履歴ID>-reply.txt \
   history/<chat>/<履歴ID>-summary.txt \
   history/<chat>/<履歴ID>-card.html <履歴ID>
@@ -104,14 +103,13 @@ MINI_PANEL_CHAT=<chat> python3 make_reply.py \
 ### 3. 音声を生成してカードを組み立てる
 
 ```sh
-MINI_PANEL_CHAT=<chat> python3 sync_state.py '<直前カードの状態JSON>'
-MINI_PANEL_CHAT=<chat> python3 make_reply.py \
+MINI_PANEL_CHAT=<chat> MINI_PANEL_WIDGET_STATE='<直前カードの状態JSON>' python3 make_reply.py \
   history/<chat>/<履歴ID>-reply.txt \
   history/<chat>/<履歴ID>-summary.txt \
   history/<chat>/<履歴ID>-card.html <履歴ID>
 ```
 
-状態の引き継ぎ（`sync_state.py`）の後に生成（`make_reply.py`）を呼ぶ。この中で次が行われる。自分で生成を組み立て直さない。
+`make_reply.py` は `MINI_PANEL_WIDGET_STATE` の状態を `state-<chat>.json` へ写したうえで生成を行う（未設定だと止まる。初回のみ `'{}'`）。この中で次が行われる。自分で生成を組み立て直さない。
 
 - 返事文を文の句切れ（。！？）ごとに分ける。文同士はつながない。1文が長いときだけ読点で分ける。
 - Lock 中はその話者だけ生成する。WebSpeech で Lock 中は生成しない。Lock なしでも選択中の話者だけ生成する。
@@ -196,7 +194,7 @@ MINI_PANEL_CHAT=<chat> python3 precache_muse.py  --text-file history/<chat>/<履
 | `350001` | yamato | `chibi-tts`（最大4並列） |
 | `900001` | Museの声 | Muse標準の声生成（最大8並列） |
 | `ws:<名前>` | 端末のWebSpeech | 生成なし。カード側で端末の声が喋る |
-| `500000`〜`649999` | VOICEVOX互換エンジン・受け口の話者（棚は `engines.json`） | `precache_vv.py`（最大4並列） |
+| `500000`〜`659999` | VOICEVOX互換エンジン・受け口の話者（棚は `engines.json`、AivisCloud 含む） | `precache_vv.py`（最大4並列） |
 
 **エンジンや声を入れたら、話者一覧を作り直すこと。** 一覧はカード生成時に生成側がエンジンから取り直す。リロードボタンは端末の声だけ用で、エンジンの話者は次のカードで出る。入れた後は次のカードで新しい話者が選べるか確かめること。
 
@@ -212,7 +210,7 @@ MINI_PANEL_CHAT=<chat> python3 precache_muse.py  --text-file history/<chat>/<履
 
 1. 返事文をそのままファイルに書く（チャットに出す文と喋る文を一致させる）。
 2. 話者を決める。既定はサチコ（`0`）だが、指定した話者で喋る。勝手に話者を振らない。  
-   話者ID: `0` サチコ（既定） / `10` ホムペくん / `350000` mio / `350001` yamato / `900001` Museの声。
+   話者ID: `0` サチコ（既定） / `10` ホムペくん / `350000` mio / `350001` yamato / `900001` Museの声 / `500000〜659999` VOICEVOX互換・各受け口の棚。
 3. 生成する。
 
 ```sh
@@ -228,7 +226,7 @@ python3 make_ultra.py --text-file history/<chat>/<履歴ID>-reply.txt \
 音声は MP3 32kbps でカードへ埋め込まれます。届いたら自動で喋り、再生済みの印を保存するので開き直しでは喋りません。  
 型は `assets/card-template-ultra.html` です。波形の線は太さ 3px で表示幅に合わせて本数が増減します。カードの上限は 1MB（1,000,000バイト）で、MP3 32kbps では約3分まで入り、超えると生成側で止まります。
 
-## 直前カードの状態（必須手順）
+## 棚の非表示と音声保存の案内
 
 生成前に必ず直前カードの状態を読むこと。省くと、選んだ話者が次の返事に届かない。
 
@@ -239,4 +237,5 @@ python3 make_ultra.py --text-file history/<chat>/<履歴ID>-reply.txt \
 
 保険として、`make_reply.py` は渡された状態の `historyId` が直前カードの履歴ID（生成成功のたびに `last-history-<chat>.txt` へ記録）と合わない場合、手書き・古い状態として上書きを捨て、止めずに最後の同期状態で生成を続ける。ただし本筋は毎回直前カードの状態を読むことであり、この保険は代わりにならない（カード側で変えた話者は、読みに行かないと分からない）。
 
-- 話者棚は既定で全部表示。ユーザーが「隠して」「非表示で」と言ったときだけ、`engines.json` の該当棚に `"hidden": true` をセットする（ラベルだけ残る）。戻すときは消す。
+- 話者棚は既定で全部表示（`"hidden": false`）。ユーザーが「隠して」「非表示で」と言ったときだけ、`engines.json` の該当棚に `"hidden": true` をセットする（話者一覧にはラベルだけ残り、設定・生成機能は維持される）。戻すときは `false` にする。
+- ユーザーはカードから MP3 で音声を保存できる（通常スキンは `💾` ボタン、シンプル UI・同梱 Ultra は右側の時間表示タップ。端末の WebSpeech は対象外）。
