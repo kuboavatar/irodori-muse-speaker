@@ -50,8 +50,10 @@ var emoBtn=document.getElementById('emo-btn'),emoImg=document.getElementById('em
 faceBtn.addEventListener('click',function(ev){ev.stopPropagation();faceName=FACES[(FACES.indexOf(faceName)+1)%FACES.length];face.setFace(faceName);faceBtn.textContent='顔: '+faceName;});
 var emotion='neutral', emotionUntil=0, nextRandom=performance.now()+8000, tagIdx=0;
 var amp=0;
-function elapsed(){var e=0;for(var i=0;i<idx;i++)e+=DURS[i]||0;return e+(audio.currentTime||0);}
+function elapsed(){return audio.currentTime||0;}
+function sentenceIdx(sec){var acc=0;for(var i=0;i<DURS.length;i++){if(sec<acc+(DURS[i]||0))return i;acc+=DURS[i]||0;}return Math.max(0,DURS.length-1);}
 var vt=0,lastNow=performance.now(),seeking=false,holdSync=false;
+var syncTarget=-1,syncAt=0;
 function fmt(s){s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+('0'+(s%60)).slice(-2);}
 function draw(now){
   // 次のフレームを先に予約する。描画で例外が出てもループが死なない
@@ -61,13 +63,19 @@ function draw(now){
   if(playing){
     vt+=dt*rate;
     var target=elapsed();
-    // 表示時計は再生中は戻さない。currentTimeの報告が止まっても
-    // 字幕・シークバー・表情タグが進み続ける。巻き戻しは
-    // seek/stop/replayがvtを直接設定する
-    // src切り替え直後はaudio.currentTimeが前の文の末尾のまま残ることがある。
-    // その古い値へ寄せるとvtが末尾へ飛び、口・字幕・シークが止まる。
-    // 新しい音が実際に鳴り出す(playing)までは寄せない
-    if(!holdSync){if(target>vt+0.6)vt=target;else if(target>vt)vt+=(target-vt)*0.04;}
+    if(target!==syncTarget){syncTarget=target;syncAt=now;}
+    // 表示時計は音の現在位置へ前後どちらへも寄せる。前にだけ寄せると、
+    // iPhoneで再生開始が遅れた分だけvtが先行し、口・字幕・表情が
+    // 音より早くなる（戻らないためずれが残る）。
+    // currentTimeの報告が800ms以上止まったときだけ、後ろへの寄せを止めて
+    // vtを進め続ける（報告停止で固まらないため）。
+    // 新しい音が実際に鳴り出す(playing)までは寄せない（holdSync）
+    if(!holdSync){
+      var diff=target-vt;
+      if(Math.abs(diff)>0.6)vt=target;
+      else if(diff>0)vt+=diff*0.2;
+      else if(now-syncAt<800)vt+=diff*0.2;
+    }
   }
   vt=Math.max(0,Math.min(total,vt));
   var p=total?vt/total:0;
@@ -90,7 +98,7 @@ function draw(now){
   }
   face.setEmotion(emotion);
   // 吹き出しは喋っている間だけ。今の文を出す
-  if(playing&&SENTENCES[idx])face.showBalloon(SENTENCES[idx]);
+  idx=sentenceIdx(vt);if(playing&&SENTENCES[idx])face.showBalloon(SENTENCES[idx]);
   else face.hideBalloon();
   try{face.draw(now);}catch(e){if(!draw.__err){draw.__err=1;if(window.console)console.error(e);}}
   var vw=ticker.clientWidth;
@@ -100,40 +108,48 @@ function draw(now){
   var pb=document.getElementById('play-btn');var lbl=playing?'⏸':'▶';if(pb.textContent!==lbl)pb.textContent=lbl;
 }
 requestAnimationFrame(draw);
+// 文の境目で止まらないよう、音声チャンクを1本につないで再生する。
+// iPhoneでは文ごとにaudio.srcを切り替えると切り替えのたびに止まって聞こえる。
+// MP3はフレームの連結で1本のストリームになる（保存も同じ連結）。
+var audioUrl='';
+function ensureAudio(){if(!audio.src){audioUrl=URL.createObjectURL(audioBlob());audio.src=audioUrl;audio.preload='auto';}}
 function playFrom(i){
-  idx=i;if(idx>=CHUNKS.length){playing=false;return;}
-  vt=0;for(var j=0;j<i;j++)vt+=DURS[j]||0;
-  tagIdx=0;if(i>0)while(tagIdx<TAGS.length&&total&&vt/total>=TAGS[tagIdx][0])tagIdx++;
-  if(i===0)emotion='neutral';
-  playing=false;holdSync=true;
-  audio.src=CHUNKS[idx];audio.playbackRate=rate;
-  audio.play().then(function(){playing=true;started=true;lastNow=performance.now();})
-    .catch(function(){playing=false;holdSync=false;});
+  var sec=0;for(var j=0;j<i;j++)sec+=DURS[j]||0;
+  playAt(sec);
 }
+function playAt(sec){
+  idx=sentenceIdx(sec);vt=sec;
+  tagIdx=0;while(tagIdx<TAGS.length&&total&&sec/total>=TAGS[tagIdx][0])tagIdx++;
+  if(sec===0)emotion='neutral';
+  playing=false;holdSync=true;syncTarget=-1;syncAt=performance.now();
+  ensureAudio();audio.playbackRate=rate;
+  // loadedmetadataを待ってからplay()すると、iPhoneでは自動再生が
+  // 頭で止まる（非同期の待ちで再生開始が遅れる／来ないことがある）。
+  // 位置合わせは待たずにその場で行い、play()もすぐ呼ぶ。
+  // 先頭(sec=0)でも現在位置が末尾等にずれているとき（ループ2周目）は
+  // 0へ戻す。戻さないと末尾のままplay()されて音が出ない。
+  // 初回の自動再生は現在位置0でずれが無いため位置合わせは走らない。
+  var seek=function(){try{if(Math.abs((audio.currentTime||0)-sec)>0.25)audio.currentTime=sec;}catch(e){}};
+  if(audio.readyState>=1)seek();
+  else audio.addEventListener('loadedmetadata',seek,{once:true});
+  var pr=audio.play();
+  if(pr&&pr.then)pr.then(function(){playing=true;started=true;lastNow=performance.now();})
+    .catch(function(){playing=false;holdSync=false;});
+  else{playing=true;started=true;lastNow=performance.now();}
+}
+ensureAudio();
 audio.addEventListener('playing',function(){holdSync=false;});
-audio.addEventListener('ended',function(){if(idx+1<CHUNKS.length)playFrom(idx+1);else if(loop)playFrom(0);else{playing=false;started=false;}});
+audio.addEventListener('ended',function(){if(loop)playAt(0);else{playing=false;started=false;}});
 function toggle(){
   if(playing){audio.pause();playing=false;}
   // 終わりまで再生した後は、もう一度押したら先頭から。
   // そのままaudio.play()すると最後の文だけ鳴り、vtが末尾に張り付いて
   // 口・字幕・シークバーが動かない
-  else if(!started||idx>=CHUNKS.length||audio.ended||vt>=total)playFrom(0);
+  else if(!started||audio.ended||vt>=total)playAt(0);
   else{audio.playbackRate=rate;audio.play();playing=true;}
 }
 
-function seekTo(sec){
-  sec=Math.max(0,Math.min(total,sec));
-  var acc=0,i=0;
-  while(i<DURS.length-1&&acc+(DURS[i]||0)<=sec){acc+=DURS[i]||0;i++;}
-  idx=i;vt=sec;tagIdx=0;playing=false;holdSync=true;
-  while(tagIdx<TAGS.length&&total&&sec/total>=TAGS[tagIdx][0])tagIdx++;
-  audio.src=CHUNKS[idx];
-  var off=Math.max(0,sec-acc);
-  var apply=function(){try{audio.currentTime=off;}catch(e){}};
-  audio.addEventListener('loadedmetadata',apply,{once:true});
-  audio.playbackRate=rate;
-  audio.play().then(function(){playing=true;started=true;lastNow=performance.now();}).catch(function(){playing=false;holdSync=false;});
-}
+function seekTo(sec){playAt(Math.max(0,Math.min(total,sec)));}
 var seekEl=document.getElementById('seek');
 seekEl.addEventListener('pointerdown',function(){seeking=true;});
 seekEl.addEventListener('input',function(ev){ev.stopPropagation();vt=total*Number(ev.target.value)/1000;});
