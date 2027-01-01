@@ -70,7 +70,7 @@ def fine_peaks_and_durs(wav_paths):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--text-file", type=Path, required=True)
-    ap.add_argument("--speaker", required=True, help="話者番号、または ws:<声の名前>")
+    ap.add_argument("--speaker", default="0", help="話者番号（既定はサチコ）、または ws:<声の名前>（端末のWebSpeech）")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--history-id", required=True)
     ap.add_argument("--credit", default=None, help="文書生成スキル確定分のクレジット。無ければ話者番号から自動組み立て")
@@ -146,6 +146,32 @@ def main():
                 + ", ".join(missing[:3]))
         peaks, durs = fine_peaks_and_durs(wavs)
 
+    # 話者一覧は通常版を参照する（スキン型は焼き込まない）。
+    # 基本話者は通常版テンプレートのSTYLES、棚話者は vv_shelves.styles()
+    # （vv-speakers.json/engines.json由来）から引く。
+    speakers = [
+        {"id": 0, "speaker_name": "サチコ", "style_name": "ノーマル", "engine_name": "Irodori-TTS v5"},
+        {"id": 10, "speaker_name": "ホムペくん", "style_name": "ノーマル", "engine_name": "Irodori-TTS v5"},
+        {"id": 350000, "speaker_name": "mio", "style_name": "ノーマル", "engine_name": "chibi-tts"},
+        {"id": 350001, "speaker_name": "yamato", "style_name": "ノーマル", "engine_name": "chibi-tts"},
+        {"id": 900001, "speaker_name": "Museの声", "style_name": "自分の声", "engine_name": "Muse"},
+    ]
+    try:
+        import vv_shelves
+        speakers += vv_shelves.styles()
+    except Exception:
+        pass
+    # ロック状態は通常版と同じ state-<chat>.json の fixedSpeaker を参照
+    fixed = None
+    chat = os.environ.get("MINI_PANEL_CHAT") or ""
+    if chat:
+        try:
+            fixed = json.loads((NORMAL / f"state-{chat}.json").read_text(encoding="utf-8")).get("fixedSpeaker")
+        except Exception:
+            fixed = None
+    cur_speaker = a.speaker if ws_voice else speaker_id
+    if fixed is not None and str(fixed) != str(cur_speaker):
+        fixed = None
     face_js = (ROOT / "face.js").read_text(encoding="utf-8")
     html = ((ROOT / "card_template.html").read_text(encoding="utf-8")
             .replace("__FACE_JS__", face_js)
@@ -159,6 +185,9 @@ def main():
             .replace("__HID__", json_for_script(a.history_id))
             .replace("__FACE__", json_for_script(a.face))
             .replace("__WS_VOICE__", json_for_script(ws_voice))
+            .replace("__SPEAKERS__", json_for_script(speakers))
+            .replace("__CUR_SPEAKER__", json_for_script(cur_speaker))
+            .replace("__FIXED_SPEAKER__", json_for_script(fixed))
             .replace("__CREDIT__", html_lib.escape(a.credit or ("irodori-muse-speaker (MIT) / 顔: stack-chan/stack-chan (Apache-2.0) / WebSpeech: " + ws_voice if ws_voice else credit_line(speaker_id, a.credit)))))
     size = len(html.encode("utf-8"))
     if size > 1_000_000:

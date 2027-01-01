@@ -25,7 +25,7 @@ NORMAL = Path(os.environ["MINI_PLAYER_ROOT"]).expanduser() if os.environ.get("MI
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--text-file", type=Path, required=True)
-    ap.add_argument("--speaker", required=True, help="話者番号、または ws:<声の名前>（端末のWebSpeech）")
+    ap.add_argument("--speaker", default="0", help="話者番号（既定はサチコ）、または ws:<声の名前>（端末のWebSpeech）")
     ap.add_argument("--credit", default=None)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--history-id", required=True)

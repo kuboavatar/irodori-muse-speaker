@@ -16,7 +16,29 @@
 .save-menu .save-action{flex:0 0 auto;min-width:132px;white-space:nowrap;padding:11px 18px;border:1px solid #d4d4d8;border-radius:10px;background:transparent;color:inherit;font-size:15px;text-align:center;text-decoration:none;cursor:pointer}
 .save-menu .save-close{min-width:76px}
 .credit{font-size:10px;color:#9aa1ad;margin-top:6px;display:flex;align-items:center;gap:8px}
+/* 話者行は通常版シンプルスキンの下段（.sm-sub）に合わせる。
+   話者選択は白地が基本（ダーク追従しない）。ロックはアイコンではなく
+   絵文字 🔓/🔒 をフォントで小さめに表し、文字は出さない。
+   話者欄そのものでも状態が分かるよう、未ロックは白地＋影で
+   「選べる」表示、ロック中は単純にグレーアウトする（白地ベースで
+   薄めるだけ。灰色の板のような濃い地色にはしない。赤い色も使わない） */
+.sp-row{display:flex;align-items:center;gap:8px;padding:6px 4px 0;color-scheme:light}
+.sp-row select{flex:1 1 auto;min-width:0;font-size:14px;font-weight:400;min-height:36px;height:36px;padding:0 8px;background:#ffffff;color:#111111;-webkit-text-fill-color:#111111;border:1px solid #aeb6c2;border-radius:8px;box-shadow:0 1px 3px rgba(17,24,39,.18);cursor:pointer;color-scheme:light}
+.sp-row select option,.sp-row select optgroup{background:#ffffff;color:#111111}
+.sp-row.locked select,.sp-row select:disabled{opacity:.45;filter:grayscale(1);background:#ffffff;color:#555555;-webkit-text-fill-color:#555555;border-color:#d4d4d8;box-shadow:none;cursor:default}
+.sp-note{font-size:11px;color:#555555;padding:4px 4px 0}
+.lock-btn{flex:0 0 auto;width:44px;height:36px;border:1px dashed #c9ced8;background:#ffffff;cursor:pointer;padding:0;display:flex;align-items:center;justify-content:center;border-radius:8px;line-height:1}
+.lock-btn .lock-emoji{font-family:'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif;font-size:20px;line-height:1;opacity:.55;filter:grayscale(.6)}
+.lock-btn.on{border:1px solid #9aa1ad;background:#f3f4f6}
+.lock-btn.on .lock-emoji{font-size:20px;opacity:1;filter:none}
 .face-btn{margin-left:auto;border:1px solid #e3e6ec;background:#fff;border-radius:999px;font-size:11px;line-height:1;cursor:pointer;padding:5px 9px;color:#6b7280}
+/* 再生バーの下の段（話者行から下）をまとめて折りたたむ。
+   既定は折り畳まれた状態で、☰で開く。開閉ボタンだけが常に見える */
+.fold-row{display:flex;justify-content:flex-end;padding:2px 4px 0}
+.fold-btn{border:none;background:transparent;font-size:20px;line-height:1;cursor:pointer;padding:0;color:#b6bcc6;min-width:44px;min-height:32px;display:flex;align-items:center;justify-content:center}
+.fold-btn.on{color:#374151}
+.lower{display:block}
+.lower.closed{display:none}
 </style>
 <div class="wrap">
 <div class="screen"><canvas id="face"></canvas>
@@ -28,13 +50,18 @@
 <a class="save-action" id="save-link" download="muse-voice.mp3" draggable="true">右クリックで保存</a>
 <button class="save-action save-close" id="save-close" type="button">閉じる</button>
 </div></div>
+<div class="fold-row"><button class="fold-btn" id="fold-btn" type="button" aria-label="話者行から下を開く" aria-expanded="false" aria-controls="lower" title="開く">☰</button></div>
+<div class="lower closed" id="lower">
+<div class="sp-row"><select id="sp-sel" title="話者・スタイル切替" aria-label="話者・スタイル切替"></select><button class="lock-btn" id="lock-btn" type="button" title="🔓" aria-label="話者をロック" aria-pressed="false"><span class="lock-emoji">🔓</span></button></div>
+<div class="sp-note">選択話者で次回生成します（今の音は変わりません）</div>
 <div class="credit"><span>__CREDIT__</span><button class="face-btn" id="face-btn" type="button" aria-label="顔を切り替え">顔: simple</button><button class="face-btn" id="emo-btn" type="button" aria-label="表情アイコンのありなし" aria-pressed="true" style="margin-left:0;padding:2px 8px;line-height:1"><img id="emo-img" alt="" style="height:20px;width:auto;display:block" src="data:image/png;base64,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"></button></div>
+</div>
 </div>
 <script>
 __FACE_JS__
 </script>
 <script>
-var CHUNKS=__CHUNKS__, PEAKS=__PEAKS__, DURS=__DURS__, TEXT=__TEXT__, BUCKET=__BUCKET__, TAGS=__TAGS__, SENTENCES=__SENTENCES__, HID=__HID__, WS_VOICE=__WS_VOICE__;
+var CHUNKS=__CHUNKS__, PEAKS=__PEAKS__, DURS=__DURS__, TEXT=__TEXT__, BUCKET=__BUCKET__, TAGS=__TAGS__, SENTENCES=__SENTENCES__, HID=__HID__, WS_VOICE=__WS_VOICE__, SPEAKERS=__SPEAKERS__, CUR_SPEAKER=__CUR_SPEAKER__, FIXED_SPEAKER=__FIXED_SPEAKER__;
 var total=DURS.reduce(function(a,b){return a+b;},0);
 var idx=0, audio=new Audio(), playing=false, started=false, rate=1, loop=false;
 var tick=document.getElementById('tick'), ticker=document.getElementById('ticker');
@@ -216,6 +243,129 @@ document.getElementById('save-btn').addEventListener('click',function(ev){ev.sto
 saveClose.addEventListener('click',function(){saveMenu.style.display='none';clearSaveMenu();});
 saveShare.addEventListener('click',async function(){try{var file=new File([audioBlob()],audioName(),{type:audioMime()});await navigator.share({files:[file]});saveShare.textContent='保存済み';}catch(e){saveShare.textContent=(e&&e.name==='AbortError')?'ダウンロード':'保存失敗';}});
 saveLink.addEventListener('dragstart',function(ev){try{ev.dataTransfer.setData('DownloadURL',audioMime()+':'+audioName()+':'+saveLink.href);ev.dataTransfer.setData('text/uri-list',saveLink.href);}catch(e){}});
+// 話者選択: 通常版シンプルスキンと同じドロップダウンとロック
+// （ロックだけ絵文字 🔓/🔒）。選んだ話者は通常版と同じキー
+// （speakerId/fixedSpeaker）で状態に残し、次回生成で使われる。
+// 今の音は変わらない。埋め込まれていない話者は通常版と同じく
+// ❌ を前置して判別できるようにする（今の音の話者だけ❌なし。
+// システムボイスは生成なしで喋れるので❌なし）。
+var curSpeaker=CUR_SPEAKER, fixedSpeaker=FIXED_SPEAKER;
+var embeddedSpeaker=WS_VOICE?null:CUR_SPEAKER;
+function saveState(patch){
+  var st={};
+  try{st=window.hatchWidget.getState({})||{};}catch(e){}
+  try{window.hatchWidget.setState(Object.assign({},st,patch,{historyId:HID}));}catch(e){}
+}
+// 話者行から下の折りたたみ。既定は折り畳まれた状態で、☰で開く。
+// 開閉は lowerOpen としてカード状態に残す（話者選択や played を
+// 上書きしないよう saveState のマージで書く）
+(function(){
+  var lower=document.getElementById('lower'), foldBtn=document.getElementById('fold-btn');
+  if(!lower||!foldBtn)return;
+  var open=false, touched=false;
+  function apply(){
+    lower.classList.toggle('closed',!open);
+    foldBtn.textContent='☰';
+    foldBtn.classList.toggle('on',open);
+    foldBtn.setAttribute('aria-expanded',open?'true':'false');
+    foldBtn.setAttribute('aria-label',open?'話者行から下を折りたたむ':'話者行から下を開く');
+    foldBtn.title=open?'折りたたむ':'開く';
+  }
+  try{var st0=window.hatchWidget.getState({})||{};if(st0.lowerOpen===true)open=true;}catch(e){}
+  apply();
+  try{window.addEventListener('hatch-widget-state',function(ev){
+    if(touched)return;
+    var st=ev&&ev.detail&&ev.detail.state;
+    if(st&&typeof st.lowerOpen==='boolean'){open=st.lowerOpen;apply();}
+  });}catch(e){}
+  foldBtn.addEventListener('click',function(ev){
+    ev.stopPropagation();
+    touched=true;open=!open;apply();
+    saveState({lowerOpen:open});
+  });
+})();
+(function(){
+  var sel=document.getElementById('sp-sel'), lockBtn=document.getElementById('lock-btn');
+  var groups={}, order=[];
+  SPEAKERS.forEach(function(x){var g=x.engine_name||'その他';if(!groups[g]){groups[g]=[];order.push(g);}groups[g].push(x);});
+  order.forEach(function(g){
+    var list=groups[g];
+    if(list.every(function(x){return x.disabled;})){
+      var o=document.createElement('option');o.disabled=true;o.textContent=g+'（非表示）';sel.appendChild(o);return;
+    }
+    var og=document.createElement('optgroup');og.label=g+' ('+list.length+')';
+    list.forEach(function(x){
+      if(x.disabled)return;
+      var o=document.createElement('option');o.value=String(x.id);
+      o.textContent=(String(x.id)===String(embeddedSpeaker)?'':'❌')+x.speaker_name+'・'+x.style_name;og.appendChild(o);
+    });
+    sel.appendChild(og);
+  });
+  // システムボイス（端末のWebSpeech）は通常版の組み方を利用する:
+  // 日本語→英語(US/GB/AU/CA)の順、エンジン由来の声
+  // (AivisSpeech/VOICEVOX/COEIROINK/SHAREVOX/Nemo)は除外
+  // (Irodori [...] 形は残す)、旗＋名前＋(日本語・端末/Online)
+  // / (英語専用・端末/Online) タグ、末尾グループ。
+  function getWebSpeechVoices(){
+    if(!('speechSynthesis' in window))return [];
+    try{
+      var all=speechSynthesis.getVoices()||[];
+      var keep=function(v){return /^Irodori\s*\[/i.test(v.name||'')||!/(AivisSpeech|VOICEVOX|COEIROINK|SHAREVOX|Nemo)/i.test(v.name||'');};
+      var ja=all.filter(function(v){return /^ja/i.test(v.lang||'')&&keep(v);});
+      var en=all.filter(function(v){return keep(v)&&/^en[-_](US|GB|AU|CA)/i.test(v.lang||'');});
+      return ja.concat(en);
+    }catch(e){return [];}
+  }
+  function appendWebSpeechGroup(){
+    var old=sel.querySelector('optgroup[data-ws="1"]');if(old)old.remove();
+    if(SPEAKERS.some(function(x){return x.disabled&&x.engine_name==='Web Speech';}))return;
+    var list=getWebSpeechVoices();
+    // 今の話者がシステムボイスなのに端末一覧に無い場合は、その声だけ足す
+    if(String(curSpeaker).indexOf('ws:')===0&&!list.some(function(v){return v.name===String(curSpeaker).slice(3);}))
+      list=list.concat([{name:String(curSpeaker).slice(3),lang:'ja-JP',localService:true}]);
+    if(!list.length)return;
+    var og=document.createElement('optgroup');og.label='🌐 Web Speech この端末 ('+list.length+')';og.dataset.ws='1';
+    list.forEach(function(v){
+      var o=document.createElement('option');o.value='ws:'+v.name;
+      var isJa=/^ja/i.test(v.lang||'');
+      var tag=v.localService?'端末':'Online';
+      o.textContent=isJa?'🇯🇵 '+v.name+' (日本語・'+tag+')':'🇺🇸 '+v.name+' (英語専用・'+tag+')';
+      if(String(curSpeaker)==='ws:'+v.name)o.selected=true;
+      og.appendChild(o);
+    });
+    sel.appendChild(og);
+    sel.value=String(curSpeaker);
+  }
+  appendWebSpeechGroup();
+  try{speechSynthesis.onvoiceschanged=appendWebSpeechGroup;}catch(e){}
+  [800,1800,3500].forEach(function(ms){setTimeout(appendWebSpeechGroup,ms);});
+  sel.value=String(curSpeaker);
+  function syncLock(){
+    var on=fixedSpeaker!=null;
+    lockBtn.innerHTML=on?'<span class="lock-emoji">🔒</span>':'<span class="lock-emoji">🔓</span>';
+    lockBtn.classList.toggle('on',on);
+    lockBtn.setAttribute('aria-pressed',on?'true':'false');
+    lockBtn.title=on?'🔒':'🔓';
+    lockBtn.setAttribute('aria-label',on?'話者ロック中、タップで解除':'話者をロック');
+    sel.disabled=on;
+    sel.parentElement.classList.toggle('locked',on);
+    sel.title=on?'話者固定中':'話者・スタイル切替';
+  }
+  syncLock();
+  sel.addEventListener('change',function(ev){
+    ev.stopPropagation();
+    var v=sel.value;
+    curSpeaker=(v.indexOf('ws:')===0)?v:Number(v);
+    saveState({speakerId:curSpeaker});
+    sel.blur();
+  });
+  lockBtn.addEventListener('click',function(ev){
+    ev.stopPropagation();
+    fixedSpeaker=(fixedSpeaker!=null)?null:curSpeaker;
+    saveState({speakerId:curSpeaker,fixedSpeaker:fixedSpeaker});
+    syncLock();
+  });
+})();
 // 自動再生: 未再生のときだけ。playedは再生開始に成功してから記録する。
 // 先に消費すると、iOS等で自動再生が弾かれたときに鳴っていないのに
 // 再生済み扱いになり、二度と自動再生しない（通常版PR #2と同じ直し）。
@@ -225,7 +375,7 @@ function decide(st){if(decided)return;decided=true;st=st||{};
   if(st.played)return;
   var marked=false;
   window.__stackMarkPlayed=function(){if(marked)return;marked=true;
-    try{window.hatchWidget.setState(Object.assign({},st,{played:true,historyId:HID}));}catch(e){}};
+    saveState({played:true});};
   audio.addEventListener('playing',function(){window.__stackMarkPlayed();},{once:true});
   var tries=0;
   function attempt(){
