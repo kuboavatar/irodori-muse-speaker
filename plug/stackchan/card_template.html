@@ -61,6 +61,7 @@
 __FACE_JS__
 </script>
 <script>
+(function(){
 var CHUNKS=__CHUNKS__, PEAKS=__PEAKS__, DURS=__DURS__, TEXT=__TEXT__, BUCKET=__BUCKET__, TAGS=__TAGS__, SENTENCES=__SENTENCES__, HID=__HID__, WS_VOICE=__WS_VOICE__, SPEAKERS=__SPEAKERS__, CUR_SPEAKER=__CUR_SPEAKER__, FIXED_SPEAKER=__FIXED_SPEAKER__;
 var total=DURS.reduce(function(a,b){return a+b;},0);
 var idx=0, audio=new Audio(), playing=false, started=false, rate=1, loop=false;
@@ -135,11 +136,37 @@ function draw(now){
   var pb=document.getElementById('play-btn');var lbl=playing?'⏸':'▶';if(pb.textContent!==lbl)pb.textContent=lbl;
 }
 requestAnimationFrame(draw);
-// 文の境目で止まらないよう、音声チャンクを1本につないで再生する。
-// iPhoneでは文ごとにaudio.srcを切り替えると切り替えのたびに止まって聞こえる。
-// MP3はフレームの連結で1本のストリームになる（保存も同じ連結）。
-var audioUrl='';
-function ensureAudio(){if(WS_VOICE||!CHUNKS.length)return;if(!audio.src){audioUrl=URL.createObjectURL(audioBlob());audio.src=audioUrl;audio.preload='auto';audio.playsInline=true;try{audio.load();}catch(e){}}}
+// 文の境目で止まらないよう、音声は生成時に1本のdata URIへ連結して
+// 埋め込んである（CHUNKSは1件）。iPhoneでは文ごとにaudio.srcを
+// 切り替えると切り替えのたびに止まって聞こえるため、単一のaudio要素で
+// 通して再生する。自動再生の仕組みはUltraに揃える: 音声の住所は
+// Blobの住所（URL.createObjectURL）ではなくdata URI、初期化時に
+// preload/load()で先読みせず、再生開始のときにsrcを入れてすぐ鳴らす。
+var playBtn=document.getElementById('play-btn');
+function ensureAudio(){if(!WS_VOICE&&CHUNKS.length&&!audio.src)audio.src=CHUNKS[0];}
+// Ultraと同じく、音声のメタデータを先に読ませる（長さは埋め込み済み
+// なので、ここでは読み込みの温めだけ）
+if(!WS_VOICE)CHUNKS.forEach(function(c){var a=new Audio(c);a.addEventListener('loadedmetadata',function(){});});
+function startPlay(){var p;try{p=audio.play();}catch(e){playing=false;holdSync=false;return;}playing=true;started=true;lastNow=performance.now();if(p&&p.catch)p.catch(function(){playing=false;started=false;holdSync=false;});}
+// 自動再生: Ultraと同じ仕組み。最新かつ未再生のときだけ、表示時点で
+// 再生済みを記録してから、400ms後に再生ボタンを押す形で鳴らす。
+// 二度と自動では喋らない（再生済み記録のタイミングは変えない。
+// 弾かれた場合は再生ボタンで鳴らす）。状態の受け取りは、話者一覧など
+// 後段の組み立てより前に登録する（受け取りが遅れて自動再生の
+// 頃合いを逃さないため。ボタンへの接続は同じスクリプト内で済む）。
+var decided=false;
+function decide(st){if(decided)return;decided=true;st=st||{};
+  // 状態はカード間で共有されることがある。playedはhistoryIdが
+  // このカードと一致するときだけ「再生済み」。前のカードの
+  // played:trueを引き継ぐと新しいカードが自動再生しない。
+  // historyIdがこのカードより新しい場合は古いカードの再表示
+  // なので自動再生しない。記録のタイミングは表示時点のまま。
+  if(st.historyId&&String(st.historyId)>String(HID))return;
+  var alreadyPlayed=!!st.played&&(!st.historyId||String(st.historyId)===String(HID));
+  if(!alreadyPlayed){try{window.hatchWidget.setState(Object.assign({},st,{played:true,historyId:HID}));}catch(e){}
+    setTimeout(function(){if(!playing)playBtn.click();},400);}}
+try{window.addEventListener('hatch-widget-state',function(ev){decide(ev&&ev.detail&&ev.detail.state);});}catch(e){}
+setTimeout(function(){var st={};try{st=window.hatchWidget.getState({played:false})||{};}catch(e){}decide(st);},2500);
 function playFrom(i){
   var sec=0;for(var j=0;j<i;j++)sec+=DURS[j]||0;
   playAt(sec);
@@ -177,22 +204,15 @@ function playAt(sec){
   if(sec===0)emotion='neutral';
   playing=false;holdSync=true;syncTarget=-1;syncAt=performance.now();
   ensureAudio();audio.playbackRate=rate;
-  // loadedmetadataを待ってからplay()すると、iPhoneでは自動再生が
-  // 頭で止まる（非同期の待ちで再生開始が遅れる／来ないことがある）。
-  // 位置合わせは待たずにその場で行い、play()もすぐ呼ぶ。
-  // 先頭(sec=0)でも現在位置が末尾等にずれているとき（ループ2周目）は
-  // 0へ戻す。戻さないと末尾のままplay()されて音が出ない。
-  // 初回の自動再生は現在位置0でずれが無いため位置合わせは走らない。
-  var seek=function(){try{if(Math.abs((audio.currentTime||0)-sec)>0.25)audio.currentTime=sec;}catch(e){}};
-  if(audio.readyState>=1)seek();
-  else audio.addEventListener('loadedmetadata',seek,{once:true});
-  var pr;
-  try{pr=audio.play();}catch(e){playing=false;holdSync=false;return;}
-  if(pr&&pr.then)pr.then(function(){playing=true;started=true;lastNow=performance.now();})
-    .catch(function(){playing=false;holdSync=false;});
-  else{playing=true;started=true;lastNow=performance.now();}
+  // UltraのplayFromと同じ形: 先頭(sec=0)は待たずに位置を合わせて
+  // すぐ鳴らす（loadedmetadataを待つとiPhoneで自動再生が頭で止まる。
+  // ループ2周目もcurrentTime=0へ戻してから鳴らすので音が出る）。
+  // 途中(sec>0)でまだ読み込めていないときだけ、Ultraと同じく
+  // loadedmetadataを待ってload()する。
+  var go=function(){try{audio.currentTime=sec;}catch(e){}startPlay();};
+  if(sec>0&&audio.readyState<1){audio.addEventListener('loadedmetadata',go,{once:true});audio.load();}
+  else go();
 }
-ensureAudio();
 if(WS_VOICE){try{speechSynthesis.getVoices();speechSynthesis.onvoiceschanged=function(){};}catch(e){}}
 audio.addEventListener('playing',function(){holdSync=false;});
 audio.addEventListener('ended',function(){if(loop)playAt(0);else{playing=false;started=false;}});
@@ -208,7 +228,7 @@ function toggle(){
   // そのままaudio.play()すると最後の文だけ鳴り、vtが末尾に張り付いて
   // 口・字幕・シークバーが動かない
   else if(!started||audio.ended||vt>=total)playAt(0);
-  else{audio.playbackRate=rate;audio.play();playing=true;}
+  else{audio.playbackRate=rate;startPlay();}
 }
 
 function seekTo(sec){playAt(Math.max(0,Math.min(total,sec)));}
@@ -217,7 +237,7 @@ seekEl.addEventListener('pointerdown',function(){seeking=true;});
 seekEl.addEventListener('input',function(ev){ev.stopPropagation();vt=total*Number(ev.target.value)/1000;});
 seekEl.addEventListener('change',function(ev){ev.stopPropagation();seeking=false;seekTo(total*Number(ev.target.value)/1000);ev.target.blur();});
 seekEl.addEventListener('pointerup',function(){seeking=false;});
-document.getElementById('play-btn').addEventListener('click',function(ev){ev.stopPropagation();toggle();});
+playBtn.addEventListener('click',function(ev){ev.stopPropagation();toggle();});
 document.getElementById('loop-btn').addEventListener('click',function(ev){ev.stopPropagation();loop=!loop;ev.currentTarget.setAttribute('aria-pressed',loop?'true':'false');});
 document.getElementById('stop-btn').addEventListener('click',function(ev){ev.stopPropagation();if(WS_VOICE){wsGen++;try{speechSynthesis.cancel();}catch(e){}}audio.pause();playing=false;started=false;idx=0;vt=0;tagIdx=0;try{audio.currentTime=0;}catch(e){}});
 
@@ -366,13 +386,5 @@ function saveState(patch){
     syncLock();
   });
 })();
-// 自動再生: Ultraと同じく、最新かつ未再生のときだけ。表示時点で
-// 再生済みを記録してから鳴らし、二度と自動では喋らない
-// （再生済み記録のタイミングは変えない。弾かれた場合は再生ボタンで鳴らす）。
-var decided=false;
-function decide(st){if(decided)return;decided=true;st=st||{};
-  if(!st.played){saveState({played:true});
-    setTimeout(function(){if(!playing)playFrom(0);},400);}}
-try{window.addEventListener('hatch-widget-state',function(ev){decide(ev&&ev.detail&&ev.detail.state);});}catch(e){}
-setTimeout(function(){var st={};try{st=window.hatchWidget.getState({played:false})||{};}catch(e){}decide(st);},2500);
+})();
 </script>
