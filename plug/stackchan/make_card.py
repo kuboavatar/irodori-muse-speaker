@@ -172,8 +172,18 @@ def main():
                 "音声キャッシュが見つかりません（conversation=ultra、速度1.0前提）: "
                 + ", ".join(missing[:3]))
         peaks, durs = fine_peaks_and_durs(wavs)
-        # 文数との照合が済んでから、埋め込む音声を1本へ連結する
-        chunks_json = json.dumps(join_chunks(chunks))
+        # 文数との照合が済んでから、埋め込む音声を1本へ連結する。
+        # opus(Ogg)は文ごとのストリームを単純連結すると時刻が巻き戻り、
+        # iPhoneで途中で止まる。wavを繋いで1本のopusへ符号化し直す。
+        if a.format == "opus" and len(wavs) > 1:
+            inputs = []
+            for w in wavs: inputs += ["-i", str(w)]
+            filt = "".join(f"[{i}:a]" for i in range(len(wavs))) + f"concat=n={len(wavs)}:v=0:a=1[a]"
+            r = subprocess.run(["ffmpeg","-v","error",*inputs,"-filter_complex",filt,"-map","[a]","-codec:a","libopus","-b:a","20k","-f","ogg","-"],capture_output=True)
+            if r.returncode: raise SystemExit("opus連結に失敗しました")
+            chunks_json = json.dumps(["data:audio/ogg;codecs=opus;base64,"+base64.b64encode(r.stdout).decode()])
+        else:
+            chunks_json = json.dumps(join_chunks(chunks))
 
     # 話者一覧は通常版を参照する（スキン型は焼き込まない）。
     # 基本話者は通常版テンプレートのSTYLES、棚話者は vv_shelves.styles()

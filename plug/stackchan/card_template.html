@@ -89,7 +89,7 @@ var amp=0;
 function elapsed(){return WS_VOICE?vt:(audio.currentTime||0);}
 function sentenceIdx(sec){var acc=0;for(var i=0;i<DURS.length;i++){if(sec<acc+(DURS[i]||0))return i;acc+=DURS[i]||0;}return Math.max(0,DURS.length-1);}
 var vt=0,lastNow=performance.now(),seeking=false,holdSync=false;
-var syncTarget=-1,syncAt=0;
+var syncTarget=-1,syncAt=0,seekTarget=-1,seekAt=0;
 // システムボイスは実音声の現在位置が取れない。文ごとの onstart/onend を
 // 錨にして表示時計を進める（見積もり総尺だけで進めると、言い終わる前に
 // バーが右端へ着く）。文の途中では文末の手前で止め、onend で文末へ
@@ -118,11 +118,14 @@ function draw(now){
     // currentTimeの報告が800ms以上止まったときだけ、後ろへの寄せを止めて
     // vtを進め続ける（報告停止で固まらないため）。
     // 新しい音が実際に鳴り出す(playing)までは寄せない（holdSync）
-    if(!WS_VOICE&&!holdSync){
+    if(!WS_VOICE&&!holdSync&&!(seekTarget>=0&&Math.abs(target-seekTarget)>0.75&&now-seekAt<3000)){
       var diff=target-vt;
-      if(Math.abs(diff)>0.6)vt=target;
+      // 後ろへの大きな跳びはしない。iPhoneでcurrentTimeの報告が
+      // 止まったり戻ったりすると、vtがその位置に張り付いて
+      // 口・字幕・バーが止まる（長文の後半で実測）。
+      if(diff>0.6)vt=target;
       else if(diff>0)vt+=diff*0.2;
-      else if(now-syncAt<800)vt+=diff*0.2;
+      else if(diff>-0.6&&now-syncAt<800)vt+=diff*0.2;
     }
   }
   vt=Math.max(0,Math.min(total,vt));
@@ -150,7 +153,9 @@ function draw(now){
   else face.hideBalloon();
   try{face.draw(now);}catch(e){if(!draw.__err){draw.__err=1;if(window.console)console.error(e);}}
   var vw=ticker.clientWidth;
-  tick.style.transform='translate3d('+(vw-p*(vw+tickW)).toFixed(2)+'px,0,0)';
+  // 字幕は文の長さに合わせて進める（時間の割合だと文ごとの速さの違いで声とずれる）
+  var pc=p;try{var acc=0,ch=0,totCh=TEXT.length||1;for(var si=0;si<DURS.length;si++){var d=DURS[si]||0,sl=(SENTENCES[si]||'').length+1;if(vt<acc+d){pc=(ch+sl*(d?(vt-acc)/d:0))/totCh;break;}acc+=d;ch+=sl;if(si===DURS.length-1)pc=1;}}catch(e){}
+  tick.style.transform='translate3d('+(vw-pc*(vw+tickW)).toFixed(2)+'px,0,0)';
   document.getElementById('time').textContent=fmt(vt)+' / '+fmt(total);
   var sk=document.getElementById('seek');if(!seeking)sk.value=total?Math.round(vt/total*1000):0;
   var pb=document.getElementById('play-btn');var lbl=playing?'⏸':'▶';if(pb.textContent!==lbl)pb.textContent=lbl;
@@ -164,10 +169,16 @@ requestAnimationFrame(draw);
 // preload/load()で先読みせず、再生開始のときにsrcを入れてすぐ鳴らす。
 var playBtn=document.getElementById('play-btn');
 function ensureAudio(){if(!WS_VOICE&&CHUNKS.length&&!audio.src)audio.src=CHUNKS[0];}
-// Ultraと同じく、音声のメタデータを先に読ませる（長さは埋め込み済み
-// なので、ここでは読み込みの温めだけ）
-if(!WS_VOICE)CHUNKS.forEach(function(c){var a=new Audio(c);a.addEventListener('loadedmetadata',function(){});});
-function startPlay(){var p;try{p=audio.play();}catch(e){playing=false;holdSync=false;return;}playing=true;started=true;lastNow=performance.now();if(p&&p.catch)p.catch(function(){playing=false;started=false;holdSync=false;});}
+// メタデータの温めに別Audioを作らない。長文opusは1本で数百KBの
+// data URIになり、同じ音声を二重に読み込むと本体の読み込みと競合して
+// 自動再生の開始が遅れる（hardware2-cardで自動で喋らなかった）。
+// カード同士の再生が重ならないよう、再生開始を他カードへ知らせ、
+// 他カードは止まる。状態共有経由でも新しいhistoryIdを見たら止まる。
+var playChannel=null;try{playChannel=new BroadcastChannel('stackchan-play');playChannel.onmessage=function(ev){if(ev.data&&String(ev.data)!==String(HID))stopPlayback();};}catch(e){}
+function stopPlayback(){autoCancelled=true;if(WS_VOICE){wsGen++;try{speechSynthesis.cancel();}catch(e){}}try{audio.pause();}catch(e){}playing=false;}
+function announcePlay(){try{if(playChannel)playChannel.postMessage(String(HID));}catch(e){}}
+try{window.addEventListener('hatch-widget-state',function(ev){var st=ev&&ev.detail&&ev.detail.state;if(st&&st.historyId&&String(st.historyId)>String(HID))stopPlayback();});}catch(e){}
+function startPlay(){announcePlay();var p;try{p=audio.play();}catch(e){playing=false;holdSync=false;return;}playing=true;started=true;lastNow=performance.now();if(p&&p.catch)p.catch(function(){playing=false;started=false;holdSync=false;});}
 // 自動再生: Ultraと同じ仕組み。最新かつ未再生のときだけ、表示時点で
 // 再生済みを記録してから、400ms後に再生ボタンを押す形で鳴らす。
 // 二度と自動では喋らない（再生済み記録のタイミングは変えない。
@@ -189,13 +200,28 @@ function decide(st){if(decided)return;decided=true;st=st||{};
   var alreadyPlayed=!!st.played&&(!st.historyId||String(st.historyId)===String(HID));
   if(!alreadyPlayed){try{window.hatchWidget.setState(Object.assign({},st,{played:true,historyId:HID}));}catch(e){}
     // iPhoneで再生開始が弾かれることがある。記録は表示時点のまま、
-    // 鳴り始めるまで少し待って再試行する（最大6回）。一度鳴ったら
-    // 終了後も再試行しない。ユーザーが触ったら再試行を止める。
-    var tries=0;
+    // 鳴り始めるまで再試行する。一度鳴ったら終了後も再試行しない。
+    // ユーザーが触ったら、他カードが鳴り始めたら再試行を止める。
+    // 長文の大きいdata URIは読み込みに時間がかかる。startPlayは
+    // play()の結果を待たずplaying=trueにするため、旧形は最初の試行で
+    // playingを見て再試行の連鎖自体が終わっていた。読み込み中は
+    // トグル（=一時停止）も位置リセットもせず待ち、止まっていたら
+    // play()だけを呼び直す。長く鳴らなければ一度だけ読み直す。
+    ensureAudio();
+    var tries=0, autoReloaded=false;
     function attempt(){
-      if(autoCancelled||autoConfirmed||playing||(WS_VOICE&&started))return;
-      playBtn.click();
-      if(++tries<=6)setTimeout(attempt,800);
+      if(autoCancelled||autoConfirmed)return;
+      tries++;
+      if(WS_VOICE){if(!started)playBtn.click();}
+      else if(audio.paused){
+        if(tries===1)playBtn.click();
+        else{ensureAudio();startPlay();}
+      }else if(tries>=7&&!autoReloaded&&audio.readyState<2){
+        autoReloaded=true;
+        try{audio.load();}catch(e){}
+        startPlay();
+      }
+      if(tries<=12)setTimeout(attempt,1000);
     }
     setTimeout(attempt,400);}}
 if(earlyStateSeen)decide(earlyState);
@@ -245,13 +271,13 @@ function playAt(sec){
     tagIdx=0;while(tagIdx<TAGS.length&&total&&sec/total>=TAGS[tagIdx][0])tagIdx++;
     if(sec===0)emotion='neutral';
     playing=true;started=true;holdSync=false;lastNow=performance.now();
-    wsSpeakFrom(idx);
+    announcePlay();wsSpeakFrom(idx);
     return;
   }
   idx=sentenceIdx(sec);vt=sec;
   tagIdx=0;while(tagIdx<TAGS.length&&total&&sec/total>=TAGS[tagIdx][0])tagIdx++;
   if(sec===0)emotion='neutral';
-  playing=false;holdSync=true;syncTarget=-1;syncAt=performance.now();
+  playing=false;holdSync=true;syncTarget=-1;syncAt=performance.now();seekTarget=sec;seekAt=performance.now();
   ensureAudio();audio.playbackRate=rate;
   // UltraのplayFromと同じ形: 先頭(sec=0)は待たずに位置を合わせて
   // すぐ鳴らす（loadedmetadataを待つとiPhoneで自動再生が頭で止まる。
