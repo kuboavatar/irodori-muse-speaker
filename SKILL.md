@@ -228,5 +228,14 @@ python3 make_ultra.py --text-file history/<chat>/<履歴ID>-reply.txt \
 
 ## 棚の非表示と音声保存の案内
 
+生成前に必ず直前カードの状態を読むこと。省くと、選んだ話者が次の返事に届かない。
+
+1. `last-widget-<chat>.txt` から直前カードのIDを読む（`<chat>` は `MINI_PANEL_CHAT` の値）
+2. そのカードを `widget.state` で読み、状態のJSONを得る
+3. `MINI_PANEL_WIDGET_STATE='<JSON>'` を付けて `make_reply.py` を呼ぶ。付け忘れると生成は止まる。直前カードが無い初回だけ `'{}'` で通す
+4. 新しいカードを提示したら、そのIDを `last-widget-<chat>.txt` へ上書きする
+
+保険として、`make_reply.py` は渡された状態の `historyId` が直前カードの履歴ID（生成成功のたびに `last-history-<chat>.txt` へ記録）と合わない場合、手書き・古い状態として上書きを捨て、止めずに最後の同期状態で生成を続ける。ただし本筋は毎回直前カードの状態を読むことであり、この保険は代わりにならない（カード側で変えた話者は、読みに行かないと分からない）。
+
 - 話者棚は既定で全部表示（`"hidden": false`）。ユーザーが「隠して」「非表示で」と言ったときだけ、`engines.json` の該当棚に `"hidden": true` をセットする（話者一覧にはラベルだけ残り、設定・生成機能は維持される）。戻すときは `false` にする。
 - ユーザーはカードから MP3 で音声を保存できる（通常スキンは `💾` ボタン、シンプル UI・同梱 Ultra は右側の時間表示タップ。端末の WebSpeech は対象外）。
