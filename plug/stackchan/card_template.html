@@ -197,8 +197,12 @@ function decide(st){if(decided)return;decided=true;st=st||{};
   // なので自動再生しない。記録のタイミングは表示時点のまま
   // （鳴り始めてから記録する形にはしない）。
   if(st.historyId&&String(st.historyId)>String(HID))return;
-  var alreadyPlayed=!!st.played&&(!st.historyId||String(st.historyId)===String(HID));
-  if(!alreadyPlayed){try{window.hatchWidget.setState(Object.assign({},st,{played:true,historyId:HID}));}catch(e){}
+  // 再生済みは端末（mobile/pc）ごとに分ける。PCで開いて喋っても
+  // iPhoneでは未再生として自動再生する。記録は表示時点のまま。
+  var deviceKey=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent||'')?'mobile':'pc';
+  var playedBy=Object.assign({},st.playedBy||{});
+  var alreadyPlayed=playedBy[deviceKey]===String(HID);
+  if(!alreadyPlayed){playedBy[deviceKey]=String(HID);try{window.hatchWidget.setState(Object.assign({},st,{played:true,historyId:HID,playedBy:playedBy}));}catch(e){}
     // iPhoneで再生開始が弾かれることがある。記録は表示時点のまま、
     // 鳴り始めるまで再試行する。一度鳴ったら終了後も再試行しない。
     // ユーザーが触ったら、他カードが鳴り始めたら再試行を止める。
