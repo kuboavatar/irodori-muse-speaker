@@ -58,7 +58,8 @@ def main():
     ap.add_argument("--credit", default=None)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--history-id", required=True)
-    ap.add_argument("--format", default="mp3", choices=["mp3", "opus"])
+    ap.add_argument("--format", default="mp3", choices=["mp3"],
+                    help="音声形式。スタックチャンはOpus禁止（iPhoneでcurrentTimeが0のまま・無音化するため）")
     ap.add_argument("--face", default="simple", choices=["simple", "dog", "deal-with-it"])
     a = ap.parse_args()
     a.speaker = resolve_speaker(a.speaker)
@@ -74,20 +75,24 @@ def main():
         return
     print(f"[stackchan-plug] 生成失敗、通常カードに落とします: {(r.stderr or r.stdout).strip()}",
           file=sys.stderr)
+    # システムボイスは落とし先（通常版Ultra）で作れない。一時ファイルを
+    # 作る前に止める（作ってから止めると .fallback.clean.txt が残る）
+    if str(a.speaker).startswith("ws:"):
+        raise SystemExit((r.stderr or r.stdout).strip() or "stackchan plug failed")
     # 落とし先には表情タグを抜いた文を渡す（タグを字幕・読み上げに出さない）
     raw = a.text_file.read_text(encoding="utf-8")
     clean = re.sub(r"\[(neutral|happy|angry|sad|sleepy|doubtful)\]", "", raw)
     clean_file = a.out.with_suffix(".fallback.clean.txt")
     clean_file.parent.mkdir(parents=True, exist_ok=True)
-    clean_file.write_text(clean, encoding="utf-8")
-    if str(a.speaker).startswith("ws:"):
-        raise SystemExit((r.stderr or r.stdout).strip() or "stackchan plug failed")
     env = dict(os.environ, MINI_PANEL_CHAT="ultra")
-    r2 = subprocess.run(
-        [sys.executable, str(NORMAL / "make_ultra.py"), "--text-file", str(clean_file),
-         "--speaker", str(a.speaker), "--out", str(a.out), "--history-id", a.history_id, "--format", a.format],
-        capture_output=True, text=True, env=env)
-    clean_file.unlink(missing_ok=True)
+    try:
+        clean_file.write_text(clean, encoding="utf-8")
+        r2 = subprocess.run(
+            [sys.executable, str(NORMAL / "make_ultra.py"), "--text-file", str(clean_file),
+             "--speaker", str(a.speaker), "--out", str(a.out), "--history-id", a.history_id, "--format", a.format],
+            capture_output=True, text=True, env=env)
+    finally:
+        clean_file.unlink(missing_ok=True)
     if r2.returncode:
         raise SystemExit((r2.stderr or r2.stdout).strip())
     print(a.out, "fallback=ultra")

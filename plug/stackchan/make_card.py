@@ -25,9 +25,16 @@ NORMAL = Path(os.environ["MINI_PLAYER_ROOT"]).expanduser() if os.environ.get("MI
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(NORMAL))
 from credit import credit_line  # noqa: E402
+from playlist import build_playlist, tag_time, total_sec  # noqa: E402
 from precache import cache_path, split_speech_chunks  # noqa: E402
 
 TAG_RE = re.compile(r"\[(neutral|happy|angry|sad|sleepy|doubtful)\]")
+
+
+def estimate_bps(fmt, clean):
+    """1MB事前見積もり用のバイト/秒。実際の符号化に合わせる:
+    mp3 32kbps（Opus禁止）。"""
+    return 4000
 
 
 def json_for_script(obj):
@@ -36,30 +43,6 @@ def json_for_script(obj):
 BUCKET_MS = 40
 
 
-def join_chunks(chunks):
-    """文ごとの音声チャンクを生成時に1本のdata URIへ連結する。
-
-    文の境目で止まらない形（単一audio要素で通して再生）を保ちつつ、
-    カード側の音声の住所をUltraと同じdata URIにする。カード側で
-    Blobの住所（URL.createObjectURL）を作る形は、iPhoneで自動再生が
-    鳴らないことがあったため使わない。MP3はフレーム連結で1本の
-    ストリームになる（保存の連結と同じ）。
-    """
-    if not chunks:
-        return chunks
-    mime = None
-    parts = []
-    for c in chunks:
-        m = re.match(r"data:([^,]+);base64,(.*)$", c, re.S)
-        if not m:
-            raise SystemExit("音声チャンクの形式が想定と違います")
-        if mime is None:
-            mime = m.group(1)
-        elif m.group(1) != mime:
-            raise SystemExit("音声チャンクの形式が混ざっています")
-        parts.append(base64.b64decode(m.group(2)))
-    joined = base64.b64encode(b"".join(parts)).decode()
-    return [f"data:{mime};base64,{joined}"]
 
 
 def fine_peaks_and_durs(wav_paths):
@@ -100,18 +83,19 @@ def main():
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--history-id", required=True)
     ap.add_argument("--credit", default=None, help="文書生成スキル確定分のクレジット。無ければ話者番号から自動組み立て")
-    ap.add_argument("--format", default="mp3", choices=["mp3", "opus"], help="音声形式。opusは24kbpsで長文向き（iPhone再生は未確認）")
+    ap.add_argument("--format", default="mp3", choices=["mp3"],
+                    help="音声形式。スタックチャンはOpus禁止（iPhoneでcurrentTimeが0のまま・無音化するため、mp3のみ）")
     ap.add_argument("--face", default="simple", choices=["simple", "dog", "deal-with-it"], help="顔の初期表示。カード内でも切り替えられる")
     a = ap.parse_args()
 
     raw = a.text_file.read_text(encoding="utf-8").strip()
     clean = TAG_RE.sub("", raw)
-    # 1MB上限の事前見積もり: 音声はMP3 32kbps／opus 24kbpsのbase64埋め込み。
+    # 1MB上限の事前見積もり: 音声はMP3 32kbpsのbase64埋め込み。
     # 読み上げ速度を速め（7文字/秒）に見積もっても上限を超える長文は、
     # 生成前に止める（生成後の実測チェックも残す）。
     ws_voice = a.speaker[3:] if str(a.speaker).startswith("ws:") else ""
     speaker_id = None if ws_voice else int(a.speaker)
-    bps = 3000 if a.format == "opus" else 4000
+    bps = estimate_bps(a.format, clean)
     est_bytes = 30000 if ws_voice else len(clean) / 7 * bps * 4 / 3 + 30000
     if est_bytes > 1_000_000:
         raise SystemExit(
@@ -150,7 +134,6 @@ def main():
         pos = tm.end()
     text += raw[pos:]
     text = text.strip()
-    tag_list = [[round(n / max(1, len(text)), 4), name] for n, name in tags]
     sentences = split_speech_chunks(text)
     if ws_voice:
         # 音声生成なし。長さは文字数から見積もり（実測でカード側が補正）、
@@ -172,18 +155,26 @@ def main():
                 "音声キャッシュが見つかりません（conversation=ultra、速度1.0前提）: "
                 + ", ".join(missing[:3]))
         peaks, durs = fine_peaks_and_durs(wavs)
-        # 文数との照合が済んでから、埋め込む音声を1本へ連結する。
-        # opus(Ogg)は文ごとのストリームを単純連結すると時刻が巻き戻り、
-        # iPhoneで途中で止まる。wavを繋いで1本のopusへ符号化し直す。
-        if a.format == "opus" and len(wavs) > 1:
-            inputs = []
-            for w in wavs: inputs += ["-i", str(w)]
-            filt = "".join(f"[{i}:a]" for i in range(len(wavs))) + f"concat=n={len(wavs)}:v=0:a=1[a]"
-            r = subprocess.run(["ffmpeg","-v","error",*inputs,"-filter_complex",filt,"-map","[a]","-codec:a","libopus","-b:a","20k","-f","ogg","-"],capture_output=True)
-            if r.returncode: raise SystemExit("opus連結に失敗しました")
-            chunks_json = json.dumps(["data:audio/ogg;codecs=opus;base64,"+base64.b64encode(r.stdout).decode()])
-        else:
-            chunks_json = json.dumps(join_chunks(chunks))
+        # 音声はmp3をフレーム連結で1本化して埋め込む（Opus禁止）。
+        # 対応表（プレイリスト）は文ごとに残し、再生側は音の現在位置
+        # （タイムコード）と対応表の文の頭・末尾を照合して字幕を合わせる。
+        raw = b"".join(base64.b64decode(c.split(",", 1)[1]) for c in chunks)
+        chunks = ["data:audio/mpeg;base64," + base64.b64encode(raw).decode()]
+        chunks_json = json.dumps(chunks)
+
+    # 文ごとに、対応する文・長さ・頭のタイムコード・字幕上の文字位置を
+    # 対応表（プレイリスト）にしてカードへ入れる。音声チャンクも文ごとに
+    # 分けたまま同じ順で入るので、再生側は表の文と音声を1対1で再生し、
+    # シークは一番近い編集点（文の頭）から再生する。表はカードの隣にも
+    # JSONで残す。
+    playlist = build_playlist(sentences, durs)
+    tag_list = [[tag_time(playlist, n), name] for n, name in tags]
+    playlist_file = a.out.with_suffix(".playlist.json")
+    playlist_file.parent.mkdir(parents=True, exist_ok=True)
+    playlist_file.write_text(
+        json.dumps({"historyId": a.history_id, "total": total_sec(playlist),
+                    "playlist": playlist}, ensure_ascii=False, indent=1),
+        encoding="utf-8")
 
     # 話者一覧は通常版を参照する（スキン型は焼き込まない）。
     # 基本話者は通常版テンプレートのSTYLES、棚話者は vv_shelves.styles()
@@ -230,11 +221,10 @@ def main():
             .replace("__FACE_JS__", face_js)
             .replace("__CHUNKS__", chunks_json)
             .replace("__PEAKS__", json.dumps(peaks))
-            .replace("__DURS__", json.dumps(durs))
+            .replace("__PLAYLIST__", json_for_script(playlist))
             .replace("__TEXT__", json_for_script(text))
             .replace("__BUCKET__", str(BUCKET_MS))
             .replace("__TAGS__", json.dumps(tag_list))
-            .replace("__SENTENCES__", json_for_script(sentences))
             .replace("__HID__", json_for_script(a.history_id))
             .replace("__FACE__", json_for_script(face_name))
             .replace("__EMOTICON_ON__", json_for_script(emoticon_on))

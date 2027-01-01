@@ -226,6 +226,14 @@ exec python3 /path/to/irodori-muse-speaker/tts_bridges.py piper --port 50033
 
 ## 変更履歴
 
+- **2027-01-02**:
+  - スタックチャンプラグの字幕同期を直しました。音声は文ごとの mp3 を
+    フレーム連結で1本化し（Opus は禁止。iPhone で現在位置が0のままに
+    なり、文が時々無音化するため）、文とタイムコードの対応表
+    （`plug/stackchan/playlist.py`）で字幕・吹き出し・口・表情を
+    音の現在位置へ合わせます。シークは一番近い文の頭へ跳びます。
+    文ごと再生時代の再生プリキャッシュ・温め・壁時計の表示時計は
+    外しました。詳細は `plug/stackchan/README.md` の変更履歴にあります。
 - **2027-01-01**:
   - スタックチャンプラグ（`plug/stackchan/`）を同梱しました。明示指定
     （`MINI_PANEL_STACKCHAN=1`）のときだけ、顔描画・字幕・吹き出し付きの
@@ -233,8 +241,9 @@ exec python3 /path/to/irodori-muse-speaker/tts_bridges.py piper --port 50033
     `[happy]` 等は字幕・読み上げに出さず表情だけに効きます。
     失敗時は通常カードに落とします。顔は simple / dog / deal-with-it の
     3種切り替え、表情の飾り（ハート・涙・怒りマーク・泡）とその
-    オンオフ、シークバー、再生速度、音のループ、音声形式
-    （mp3 / opus）に対応します。クレジットは credits.json の規則で
+    オンオフ、シークバー、再生速度、音のループに対応します
+    （音声は mp3 のみ。2027-01-02 に Opus を禁止しました）。
+    クレジットは credits.json の規則で
     自動組み立てし、未確認の話者は推測で作りません。
 - **2026-12-31**:
   - VOICEVOX 互換エンジン・各種受け口（500000〜650000台、AivisCloud・AquesTalk 等）の棚分け接続、自動起動、棚の `hidden` 非表示設定に対応しました。

@@ -66,15 +66,59 @@ __FACE_JS__
 // イベントを取り逃がすと、判定が2500ms後の読み直しまで遅れ、
 // iPhoneで自動再生が弾かれることがある（listen-cardで再発）。
 var earlyState=null, earlyStateSeen=false;
+// 状態の書き込み競合対策: 最後に知った状態（到着イベントと自分の
+// 書き込み）を knownState に持ち、書き込みは常に「渡された状態・
+// 読み直した状態・knownState・今回の変更」を重ねて書く。古い状態の
+// スナップショットで上書きして、話者選択や開閉、端末ごとの
+// playedBy を戻さないため（通常版の knownState と同じ考え方）。
+var knownState={};
 try{window.addEventListener('hatch-widget-state',function(ev){
-  if(ev&&ev.detail&&ev.detail.state){earlyState=ev.detail.state;earlyStateSeen=true;}
+  if(ev&&ev.detail&&ev.detail.state){earlyState=ev.detail.state;earlyStateSeen=true;knownState=ev.detail.state;}
 });}catch(e){}
-var CHUNKS=__CHUNKS__, PEAKS=__PEAKS__, DURS=__DURS__, TEXT=__TEXT__, BUCKET=__BUCKET__, TAGS=__TAGS__, SENTENCES=__SENTENCES__, HID=__HID__, WS_VOICE=__WS_VOICE__, SPEAKERS=__SPEAKERS__, CUR_SPEAKER=__CUR_SPEAKER__, FIXED_SPEAKER=__FIXED_SPEAKER__;
-var total=DURS.reduce(function(a,b){return a+b;},0);
-var idx=0, audio=new Audio(), playing=false, started=false, rate=1, loop=false;
+function mergedState(base,patch){
+  var cur={};
+  try{cur=window.hatchWidget.getState({})||{};}catch(e){}
+  var m=Object.assign({},base||{},cur,knownState,patch||{});
+  // playedBy は端末ごとの記録なので、丸ごと置き換えず端末ごとに重ねる
+  m.playedBy=Object.assign({},(base||{}).playedBy||{},cur.playedBy||{},
+    knownState.playedBy||{},(patch||{}).playedBy||{});
+  if(!Object.keys(m.playedBy).length)delete m.playedBy;
+  return m;
+}
+function writeState(patch,base){
+  var m=mergedState(base,patch);
+  // 自分の書き込みを最新として覚える。読み直しや到着イベントが
+  // 遅れても、次の書き込みがこの内容を落とさない
+  knownState=m;
+  try{window.hatchWidget.setState(m);}catch(e){}
+  return m;
+}
+var CHUNKS=__CHUNKS__, PEAKS=__PEAKS__, TEXT=__TEXT__, BUCKET=__BUCKET__, TAGS=__TAGS__, HID=__HID__, WS_VOICE=__WS_VOICE__, SPEAKERS=__SPEAKERS__, CUR_SPEAKER=__CUR_SPEAKER__, FIXED_SPEAKER=__FIXED_SPEAKER__;
+// 文とタイムコードの対応表（プレイリスト）。音声は1本化せず、
+// 文ごとに分けたまま CHUNKS に同じ順で入っている。文ごとに、対応する
+// 文・長さ・頭と末尾のタイムコード・字幕上の文字位置が1件ずつ
+// 並んでいる。再生は表の文と音声を1対1で行い、字幕・吹き出し・口・
+// シークは全部この表を引いて割り当てる（文の長さの積み上げを
+// その場で計算し直さない）。
+var PLAYLIST=__PLAYLIST__;
+var SENTENCES=PLAYLIST.map(function(e){return e.text;});
+var DURS=PLAYLIST.map(function(e){return e.dur;});
+var total=PLAYLIST.length?PLAYLIST[PLAYLIST.length-1].end:0;
+var totalChars=PLAYLIST.length?PLAYLIST[PLAYLIST.length-1].charEnd:0;
+// 編集点（文の頭のタイムコード）の並び。シークは一番近い編集点から
+// 計算して字幕を割り当てる。
+var STARTS=PLAYLIST.map(function(e){return e.start;});
+// 音声はmp3一本化（CHUNKSは1件）。対応表は文ごとに残し、字幕は
+// 音の現在位置（タイムコード）と対応表の頭・末尾で合わせる。
+// curIdx は今の文の番号（対応表の番号）。
+var idx=0, curIdx=0, audio=new Audio(), playing=false, started=false, rate=1, loop=false;
+audio.__chunkIdx=-1;audio.preload='auto';
 var tick=document.getElementById('tick'), ticker=document.getElementById('ticker');
-tick.textContent=TEXT.replace(/\s+/g,' ');
-var tickW=0;
+var timeEl=document.getElementById('time'),seekBarEl=document.getElementById('seek'),lastTimeTxt='',lastSeekVal=-1;
+// 字幕の文字は文の並びそのものから作る。TEXTには改行や空白が
+// 混ざることがあり、文の長さの積み上げと合わなくなるため。
+tick.textContent=SENTENCES.length?SENTENCES.join(' '):TEXT.replace(/\s+/g,' ');
+var tickW=0, tickX=null, tickSnap=true;
 function measure(){tickW=tick.scrollWidth;}
 measure(); if(document.fonts&&document.fonts.ready)document.fonts.ready.then(measure);
 var face=new HonkeFace(document.getElementById('face'));
@@ -86,16 +130,19 @@ var emoBtn=document.getElementById('emo-btn'),emoImg=document.getElementById('em
 faceBtn.addEventListener('click',function(ev){ev.stopPropagation();faceName=FACES[(FACES.indexOf(faceName)+1)%FACES.length];face.setFace(faceName);faceBtn.textContent='顔: '+faceName;saveState({faceName:faceName});});
 var emotion='neutral', emotionUntil=0, nextRandom=performance.now()+8000, tagIdx=0;
 var amp=0;
-function elapsed(){return WS_VOICE?vt:(audio.currentTime||0);}
-function sentenceIdx(sec){var acc=0;for(var i=0;i<DURS.length;i++){if(sec<acc+(DURS[i]||0))return i;acc+=DURS[i]||0;}return Math.max(0,DURS.length-1);}
+function elapsed(){return vt;}
+function sentenceIdx(sec){for(var i=0;i<PLAYLIST.length;i++){if(sec<PLAYLIST[i].end)return i;}return Math.max(0,PLAYLIST.length-1);}
+// 一番近い編集点（文の頭）の番号。シーク先が文の後半なら次の文の頭、
+// 前半ならその文の頭。最後の文の後ろは総尺（末尾）も候補にする。
+function nearestEditIdx(sec){var i=sentenceIdx(sec);if(i+1<PLAYLIST.length&&Math.abs(PLAYLIST[i+1].start-sec)<Math.abs(sec-PLAYLIST[i].start))return i+1;return i;}
 var vt=0,lastNow=performance.now(),seeking=false,holdSync=false;
-var syncTarget=-1,syncAt=0,seekTarget=-1,seekAt=0;
+var seekTarget=-1,holdSince=0;
 // システムボイスは実音声の現在位置が取れない。文ごとの onstart/onend を
 // 錨にして表示時計を進める（見積もり総尺だけで進めると、言い終わる前に
 // バーが右端へ着く）。文の途中では文末の手前で止め、onend で文末へ
 // 合わせ、実測した長さで残りの文の見積もりを補正する。
 var wsAnchorVt=0,wsAnchorAt=0;
-function wsSentenceStart(i){var acc=0;for(var j=0;j<i;j++)acc+=DURS[j]||0;return acc;}
+function wsSentenceStart(i){return i<PLAYLIST.length?PLAYLIST[i].start:total;}
 function fmt(s){s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+('0'+(s%60)).slice(-2);}
 function draw(now){
   // 次のフレームを先に予約する。描画で例外が出てもループが死なない
@@ -108,34 +155,21 @@ function draw(now){
       var wsElapsed=(now-wsAnchorAt)/1000*rate;
       vt=wsAnchorVt+Math.min(wsElapsed,Math.max(0,wsDur-0.05));
     }
-  }else if(playing){
-    vt+=dt*rate;
-    var target=elapsed();
-    if(target!==syncTarget){syncTarget=target;syncAt=now;}
-    // 表示時計は音の現在位置へ前後どちらへも寄せる。前にだけ寄せると、
-    // iPhoneで再生開始が遅れた分だけvtが先行し、口・字幕・表情が
-    // 音より早くなる（戻らないためずれが残る）。
-    // currentTimeの報告が800ms以上止まったときだけ、後ろへの寄せを止めて
-    // vtを進め続ける（報告停止で固まらないため）。
-    // 新しい音が実際に鳴り出す(playing)までは寄せない（holdSync）
-    if(!WS_VOICE&&!holdSync&&!(seekTarget>=0&&Math.abs(target-seekTarget)>0.75&&now-seekAt<3000)){
-      var diff=target-vt;
-      // 後ろへの大きな跳びはしない。iPhoneでcurrentTimeの報告が
-      // 止まったり戻ったりすると、vtがその位置に張り付いて
-      // 口・字幕・バーが止まる（長文の後半で実測）。
-      if(diff>0.6)vt=target;
-      else if(diff>0)vt+=diff*0.2;
-      else if(diff>-0.6&&now-syncAt<800)vt+=diff*0.2;
-    }
+  }else if(playing&&!holdSync){
+    // 字幕はタイムコードで合わせる: 表示時計は音の現在位置そのもの
+    vt=audio.currentTime||0;curIdx=idx=sentenceIdx(vt);
+  }else if(playing&&holdSync&&seekTarget>=0){
+    vt=seekTarget;
+    if(now-holdSince>1000){holdSync=false;seekTarget=-1;}
   }
   vt=Math.max(0,Math.min(total,vt));
   var p=total?vt/total:0;
   // 口: 本家は再生音声のレベル連動。波形の山から開きを算出する
   var targetAmp=0;
-  if(playing){var bi=Math.floor(vt*1000/BUCKET);targetAmp=PEAKS[Math.min(PEAKS.length-1,Math.max(0,bi))]||0;if(WS_VOICE)targetAmp=0.25+0.55*Math.abs(Math.sin(now/110));}
+  if(playing&&!holdSync){var bi=Math.floor(vt*1000/BUCKET);targetAmp=PEAKS[Math.min(PEAKS.length-1,Math.max(0,bi))]||0;if(WS_VOICE)targetAmp=0.25+0.55*Math.abs(Math.sin(now/110));}
   amp+=(targetAmp-amp)*0.45;
   face.setMouth(Math.min(1,amp));
-  while(tagIdx<TAGS.length&&total&&vt/total>=TAGS[tagIdx][0]){
+  while(tagIdx<TAGS.length&&vt>=TAGS[tagIdx][0]){
     emotion=TAGS[tagIdx][1];emotionUntil=now+4000;tagIdx++;
   }
   if(emotion!=='neutral'&&now>emotionUntil)emotion='neutral';
@@ -153,32 +187,77 @@ function draw(now){
   else face.hideBalloon();
   try{face.draw(now);}catch(e){if(!draw.__err){draw.__err=1;if(window.console)console.error(e);}}
   var vw=ticker.clientWidth;
-  // 字幕は文の長さに合わせて進める（時間の割合だと文ごとの速さの違いで声とずれる）
-  var pc=p;try{var acc=0,ch=0,totCh=TEXT.length||1;for(var si=0;si<DURS.length;si++){var d=DURS[si]||0,sl=(SENTENCES[si]||'').length+1;if(vt<acc+d){pc=(ch+sl*(d?(vt-acc)/d:0))/totCh;break;}acc+=d;ch+=sl;if(si===DURS.length-1)pc=1;}}catch(e){}
-  tick.style.transform='translate3d('+(vw-pc*(vw+tickW)).toFixed(2)+'px,0,0)';
-  document.getElementById('time').textContent=fmt(vt)+' / '+fmt(total);
-  var sk=document.getElementById('seek');if(!seeking)sk.value=total?Math.round(vt/total*1000):0;
-  var pb=document.getElementById('play-btn');var lbl=playing?'⏸':'▶';if(pb.textContent!==lbl)pb.textContent=lbl;
+  // 字幕は文の長さに合わせて進める（時間の割合だと文ごとの速さの違いで声とずれる）。
+  // 旧形は文ごとに1文字多く積み上げていた（区切りの空白ぶんを分母に
+  // 入れていなかった）ため、文の数だけ文字位置が先行し、長文の後半では
+  // 喋る前に字幕が消えていった（50文で約50文字・約9秒の先行）。
+  // 区切りは文と文の間だけ（最後の文の後ろには無い）として数える。
+  // 字幕の文字位置は対応表から引く。今の文の文字範囲（charStart〜
+  // charEnd。区切りの空白は次の文の頭までの1文字として含める）の中で、
+  // 文のタイムコード（start〜end）の進み具合ぶんだけ進める。
+  var pc=p;try{var e=PLAYLIST[sentenceIdx(vt)];if(e){var span=(e.charEnd-e.charStart)+(e.i<PLAYLIST.length-1?1:0);var frac=e.dur?Math.max(0,Math.min(1,(vt-e.start)/e.dur)):0;pc=(e.charStart+span*frac)/Math.max(1,totalChars);}}catch(err){}
+  // 今喋っている文字は画面の中央に固定する。旧形
+  // （vw-pc*(vw+tickW)）は今の文字が右端から左端へ移動する形で、
+  // 後半ほど喋った直後に左へ消えていった。
+  // 文の境目で区切り（空白）ぶんを進めないと、境目のたびに1文字ぶん
+  // 字幕が飛ぶ（spanに区切りを含めて連続させる）。
+  // あわせて表示位置そのものに速度の上限を付け、表示時計vtが音の
+  // 現在位置へ寄せ直されて跳んでも、字幕は滑らかに追い付く形にする。
+  // シーク・停止・先頭再生など意図した移動では tickSnap で即座に合わせる。
+  var tickTargetX=vw*0.5-pc*tickW;
+  if(tickX===null||tickSnap||seeking){tickX=tickTargetX;tickSnap=false;}
+  else{
+    var tickNominal=total?tickW/total*rate:0;
+    var tickMaxStep=(tickNominal*2.5+40)*dt;
+    var tickDiff=tickTargetX-tickX;
+    if(tickDiff>0&&playing&&!seeking){
+      // 再生中は字幕を右へ戻さない。表示時計が少し戻っても字幕は
+      // その場で待ち、目標が追い付いてから進む（巻き戻り防止）。
+      // シーク・停止・先頭再生は tickSnap/seeking で即座に合わせる。
+    }
+    else if(Math.abs(tickDiff)<=tickMaxStep)tickX=tickTargetX;
+    else tickX+=tickDiff>0?tickMaxStep:-tickMaxStep;
+  }
+  tick.style.transform='translate3d('+tickX.toFixed(2)+'px,0,0)';
+  // DOM書き込みは変わったときだけ（毎フレーム書くとカクカクする）
+  var timeTxt=fmt(vt)+' / '+fmt(total);
+  if(timeTxt!==lastTimeTxt){lastTimeTxt=timeTxt;timeEl.textContent=timeTxt;}
+  if(!seeking){var sv=total?Math.round(vt/total*1000):0;if(sv!==lastSeekVal){lastSeekVal=sv;seekBarEl.value=sv;}}
+  var lbl=playing?'⏸':'▶';if(playBtn.textContent!==lbl)playBtn.textContent=lbl;
 }
 requestAnimationFrame(draw);
-// 文の境目で止まらないよう、音声は生成時に1本のdata URIへ連結して
-// 埋め込んである（CHUNKSは1件）。iPhoneでは文ごとにaudio.srcを
-// 切り替えると切り替えのたびに止まって聞こえるため、単一のaudio要素で
-// 通して再生する。自動再生の仕組みはUltraに揃える: 音声の住所は
-// Blobの住所（URL.createObjectURL）ではなくdata URI、初期化時に
-// preload/load()で先読みせず、再生開始のときにsrcを入れてすぐ鳴らす。
+// 音声は1本化せず文ごとに分けたまま埋め込んである（CHUNKSは文の数だけ）。
+// 一本化した音を audio で通して鳴らす。文の境目で要素は入れ替えない。
+// 自動再生の仕組みはUltraに揃える: 音声の住所はBlobの住所
+// （URL.createObjectURL）ではなくdata URI、再生開始のときにsrcを
+// 入れてすぐ鳴らす。
 var playBtn=document.getElementById('play-btn');
-function ensureAudio(){if(!WS_VOICE&&CHUNKS.length&&!audio.src)audio.src=CHUNKS[0];}
-// メタデータの温めに別Audioを作らない。長文opusは1本で数百KBの
-// data URIになり、同じ音声を二重に読み込むと本体の読み込みと競合して
-// 自動再生の開始が遅れる（hardware2-cardで自動で喋らなかった）。
+function loadChunk(el,i){
+  if(i<0||i>=CHUNKS.length||el.__chunkIdx===i)return;
+  el.__chunkIdx=i;el.preload='auto';el.src=CHUNKS[i];el.playbackRate=rate;
+  try{el.load();}catch(e){}
+}
+function ensureAudio(){
+  if(WS_VOICE||!CHUNKS.length)return;
+  if(audio.__chunkIdx!==0)loadChunk(audio,0);
+}
 // カード同士の再生が重ならないよう、再生開始を他カードへ知らせ、
 // 他カードは止まる。状態共有経由でも新しいhistoryIdを見たら止まる。
 var playChannel=null;try{playChannel=new BroadcastChannel('stackchan-play');playChannel.onmessage=function(ev){if(ev.data&&String(ev.data)!==String(HID))stopPlayback();};}catch(e){}
-function stopPlayback(){autoCancelled=true;if(WS_VOICE){wsGen++;try{speechSynthesis.cancel();}catch(e){}}try{audio.pause();}catch(e){}playing=false;}
+function stopPlayback(){autoCancelled=true;holdSync=false;seekTarget=-1;if(WS_VOICE){wsGen++;try{speechSynthesis.cancel();}catch(e){}}try{audio.pause();}catch(e){}playing=false;}
 function announcePlay(){try{if(playChannel)playChannel.postMessage(String(HID));}catch(e){}}
 try{window.addEventListener('hatch-widget-state',function(ev){var st=ev&&ev.detail&&ev.detail.state;if(st&&st.historyId&&String(st.historyId)>String(HID))stopPlayback();});}catch(e){}
-function startPlay(){announcePlay();var p;try{p=audio.play();}catch(e){playing=false;holdSync=false;return;}playing=true;started=true;lastNow=performance.now();if(p&&p.catch)p.catch(function(){playing=false;started=false;holdSync=false;});}
+function startPlay(onFail){
+  announcePlay();
+  var el=audio,p;
+  try{p=el.play();}catch(e){playing=false;holdSync=false;if(onFail)onFail();return;}
+  playing=true;started=true;lastNow=performance.now();
+  if(p&&p.catch)p.catch(function(){
+    if(audio!==el)return;
+    playing=false;started=false;holdSync=false;
+    if(onFail)onFail();
+  });
+}
 // 自動再生: Ultraと同じ仕組み。最新かつ未再生のときだけ、表示時点で
 // 再生済みを記録してから、400ms後に再生ボタンを押す形で鳴らす。
 // 二度と自動では喋らない（再生済み記録のタイミングは変えない。
@@ -187,9 +266,12 @@ function startPlay(){announcePlay();var p;try{p=audio.play();}catch(e){playing=f
 // 頃合いを逃さないため。ボタンへの接続は同じスクリプト内で済む）。
 var decided=false;
 var autoConfirmed=false, autoCancelled=false;
-audio.addEventListener('playing',function(){autoConfirmed=true;});
 try{document.addEventListener('pointerdown',function(){autoCancelled=true;},true);}catch(e){}
 function decide(st){if(decided)return;decided=true;st=st||{};
+  // 判定も書き込みも、渡された状態だけに頼らず最新に知っている状態を
+  // 重ねて見る。古いスナップショットで判定・上書きすると、話者選択や
+  // 開閉、他端末の playedBy を戻すことがある。
+  st=mergedState(st);
   // 状態はカード間で共有されることがある。playedはhistoryIdが
   // このカードと一致するときだけ「再生済み」。前のカードの
   // played:trueを引き継ぐと新しいカードが自動再生しない。
@@ -202,19 +284,19 @@ function decide(st){if(decided)return;decided=true;st=st||{};
   var deviceKey=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent||'')?'mobile':'pc';
   var playedBy=Object.assign({},st.playedBy||{});
   var alreadyPlayed=playedBy[deviceKey]===String(HID);
-  if(!alreadyPlayed){playedBy[deviceKey]=String(HID);try{window.hatchWidget.setState(Object.assign({},st,{played:true,historyId:HID,playedBy:playedBy}));}catch(e){}
+  if(!alreadyPlayed){var patch={played:true,historyId:HID,playedBy:{}};patch.playedBy[deviceKey]=String(HID);writeState(patch,st);
     // iPhoneで再生開始が弾かれることがある。記録は表示時点のまま、
     // 鳴り始めるまで再試行する。一度鳴ったら終了後も再試行しない。
     // ユーザーが触ったら、他カードが鳴り始めたら再試行を止める。
-    // 長文の大きいdata URIは読み込みに時間がかかる。startPlayは
-    // play()の結果を待たずplaying=trueにするため、旧形は最初の試行で
-    // playingを見て再試行の連鎖自体が終わっていた。読み込み中は
-    // トグル（=一時停止）も位置リセットもせず待ち、止まっていたら
-    // play()だけを呼び直す。長く鳴らなければ一度だけ読み直す。
+    // startPlayはplay()の結果を待たずplaying=trueにするため、鳴り出す
+    // （playingイベント）まで再試行する。読み込み中はトグル
+    // （=一時停止）も位置リセットもせず待ち、止まっていたら
+    // play()だけを呼び直す。長く鳴らなければ一度だけ今の文を読み直す。
     ensureAudio();
     var tries=0, autoReloaded=false;
     function attempt(){
       if(autoCancelled||autoConfirmed)return;
+      // 一括温めの間は再試行で追い越して鳴らし始めない
       tries++;
       if(WS_VOICE){if(!started)playBtn.click();}
       else if(audio.paused){
@@ -222,8 +304,8 @@ function decide(st){if(decided)return;decided=true;st=st||{};
         else{ensureAudio();startPlay();}
       }else if(tries>=7&&!autoReloaded&&audio.readyState<2){
         autoReloaded=true;
-        try{audio.load();}catch(e){}
-        startPlay();
+        audio.__chunkIdx=-1;
+        playSentence(curIdx);
       }
       if(tries<=12)setTimeout(attempt,1000);
     }
@@ -233,10 +315,7 @@ else{
   try{window.addEventListener('hatch-widget-state',function(ev){decide(ev&&ev.detail&&ev.detail.state);});}catch(e){}
   setTimeout(function(){var st={};try{st=window.hatchWidget.getState({played:false})||{};}catch(e){}decide(st);},2500);
 }
-function playFrom(i){
-  var sec=0;for(var j=0;j<i;j++)sec+=DURS[j]||0;
-  playAt(sec);
-}
+function playFrom(i){playAt(i<PLAYLIST.length?PLAYLIST[i].start:total);}
 var wsGen=0, wsIdx=0;
 function wsVoiceObj(){try{var vs=speechSynthesis.getVoices()||[];for(var i=0;i<vs.length;i++)if(vs[i].name===WS_VOICE)return vs[i];for(var j=0;j<vs.length;j++)if((vs[j].lang||'').indexOf('ja')===0)return vs[j];}catch(e){}return null;}
 function wsSpeakFrom(i){
@@ -258,7 +337,9 @@ function wsSpeakFrom(i){
           var ratio=Math.max(0.5,Math.min(2.5,actual/est));
           DURS[wsIdx]=actual;
           for(var j=wsIdx+1;j<DURS.length;j++)DURS[j]*=ratio;
-          total=DURS.reduce(function(a,b){return a+b;},0);
+          // 対応表のタイムコードも実測に合わせて振り直す
+          var acc=0;for(var k=0;k<PLAYLIST.length;k++){PLAYLIST[k].dur=DURS[k];PLAYLIST[k].start=acc;acc+=DURS[k];PLAYLIST[k].end=acc;STARTS[k]=PLAYLIST[k].start;}
+          total=acc;
         }
       }
       wsIdx++;vt=wsSentenceStart(wsIdx);wsAnchorVt=vt;wsAnchorAt=0;next();
@@ -269,32 +350,68 @@ function wsSpeakFrom(i){
   // cancel直後のspeakが落ちる端末向けに少し置く
   setTimeout(next,60);
 }
+// 文 i の音声を頭から再生する。再生プリキャッシュがその文を
+// 持っていれば入れ替えてすぐ鳴らす（境目で止まらない）。
+// 持っていなければ今の audio へその文を入れて鳴らす。
+function playSentence(i,join){
+  if(i<0)i=0;
+  if(i>=PLAYLIST.length){playing=false;started=false;vt=total;return;}
+  curIdx=i;idx=i;vt=PLAYLIST[i].start;tickSnap=true;
+  tagIdx=0;while(tagIdx<TAGS.length&&TAGS[tagIdx][0]<=vt)tagIdx++;
+  if(i===0)emotion='neutral';
+  // 開始・シークでは鳴り出すまで文の頭で表示を止める（holdSync）。
+  // ループの繋ぎ（join）では止めない。
+  holdSync=!join;holdSince=performance.now();seekTarget=vt;
+  if(audio.__chunkIdx!==0)loadChunk(audio,0);
+  audio.muted=false;audio.playbackRate=rate;
+  try{audio.currentTime=PLAYLIST[i].start;}catch(e){}
+  startPlay();
+}
 function playAt(sec){
   if(WS_VOICE){
-    idx=sentenceIdx(sec);vt=sec;
-    tagIdx=0;while(tagIdx<TAGS.length&&total&&sec/total>=TAGS[tagIdx][0])tagIdx++;
+    idx=sentenceIdx(sec);vt=sec;tickSnap=true;
+    tagIdx=0;while(tagIdx<TAGS.length&&TAGS[tagIdx][0]<=sec)tagIdx++;
     if(sec===0)emotion='neutral';
     playing=true;started=true;holdSync=false;lastNow=performance.now();
     announcePlay();wsSpeakFrom(idx);
     return;
   }
-  idx=sentenceIdx(sec);vt=sec;
-  tagIdx=0;while(tagIdx<TAGS.length&&total&&sec/total>=TAGS[tagIdx][0])tagIdx++;
-  if(sec===0)emotion='neutral';
-  playing=false;holdSync=true;syncTarget=-1;syncAt=performance.now();seekTarget=sec;seekAt=performance.now();
-  ensureAudio();audio.playbackRate=rate;
-  // UltraのplayFromと同じ形: 先頭(sec=0)は待たずに位置を合わせて
-  // すぐ鳴らす（loadedmetadataを待つとiPhoneで自動再生が頭で止まる。
-  // ループ2周目もcurrentTime=0へ戻してから鳴らすので音が出る）。
-  // 途中(sec>0)でまだ読み込めていないときだけ、Ultraと同じく
-  // loadedmetadataを待ってload()する。
-  var go=function(){try{audio.currentTime=sec;}catch(e){}startPlay();};
-  if(sec>0&&audio.readyState<1){audio.addEventListener('loadedmetadata',go,{once:true});audio.load();}
-  else go();
+  // 位置の指定は、その位置を含む文の頭から再生する形に寄せる
+  // （シークは一番近い文の頭を選んでから来る）。
+  playSentence(sentenceIdx(sec));
 }
 if(WS_VOICE){try{speechSynthesis.getVoices();speechSynthesis.onvoiceschanged=function(){};}catch(e){}}
-audio.addEventListener('playing',function(){holdSync=false;});
-audio.addEventListener('ended',function(){if(loop)playAt(0);else{playing=false;started=false;}});
+function attachEl(el){
+  if(el.__attached)return;el.__attached=true;
+  el.addEventListener('playing',function(){
+    if(el!==audio||WS_VOICE)return;
+    autoConfirmed=true;
+    holdSync=false;seekTarget=-1;
+    lastNow=performance.now();
+  });
+  function clearHold(){
+    if(!holdSync)return;
+    holdSync=false;seekTarget=-1;
+  }
+  // playing の後に waiting が来て、再開の playing が来ない端末がある。
+  // 音が進んでいる合図（canplay/timeupdate）でも表示の待ちを解く。
+  el.addEventListener('canplay',function(){if(el===audio&&playing&&!audio.paused)clearHold();});
+  el.addEventListener('timeupdate',function(){if(el===audio&&playing&&!audio.paused)clearHold();});
+  el.addEventListener('waiting',function(){
+    if(el!==audio||WS_VOICE||!playing)return;
+    // waiting では表示を止めない。音自体が止まっていたら鳴らし直すだけ。
+    setTimeout(function(){
+      if(el!==audio||!playing)return;
+      if(audio.paused){try{var p=audio.play();if(p&&p.catch)p.catch(function(){});}catch(e){}}
+    },800);
+  });
+  el.addEventListener('ended',function(){
+    if(el!==audio||WS_VOICE)return;
+    if(loop)playSentence(0,true);
+    else{playing=false;started=false;vt=total;}
+  });
+}
+attachEl(audio);
 function toggle(){
   if(WS_VOICE){
     if(playing){try{speechSynthesis.pause();}catch(e){}playing=false;}
@@ -303,22 +420,22 @@ function toggle(){
     return;
   }
   if(playing){audio.pause();playing=false;}
-  // 終わりまで再生した後は、もう一度押したら先頭から。
-  // そのままaudio.play()すると最後の文だけ鳴り、vtが末尾に張り付いて
-  // 口・字幕・シークバーが動かない
-  else if(!started||audio.ended||vt>=total)playAt(0);
-  else{audio.playbackRate=rate;startPlay();}
+  // 終わりまで再生した後は、もう一度押したら先頭の文から。
+  // 境目で鳴らせず止まった場合は今の文から鳴らし直す
+  else if(vt>=total)playSentence(0);
+  else if(!started)playSentence(curIdx);
+  else{audio.playbackRate=rate;holdSync=true;holdSince=performance.now();seekTarget=vt;startPlay();}
 }
 
-function seekTo(sec){playAt(Math.max(0,Math.min(total,sec)));}
+function seekTo(sec){sec=Math.max(0,Math.min(total,sec));var i=nearestEditIdx(sec);playAt(PLAYLIST[i]?PLAYLIST[i].start:0);}
 var seekEl=document.getElementById('seek');
 seekEl.addEventListener('pointerdown',function(){seeking=true;});
-seekEl.addEventListener('input',function(ev){ev.stopPropagation();vt=total*Number(ev.target.value)/1000;});
+seekEl.addEventListener('input',function(ev){ev.stopPropagation();var _s=total*Number(ev.target.value)/1000;var _i=nearestEditIdx(_s);vt=PLAYLIST[_i]?PLAYLIST[_i].start:0;tickSnap=true;});
 seekEl.addEventListener('change',function(ev){ev.stopPropagation();seeking=false;seekTo(total*Number(ev.target.value)/1000);ev.target.blur();});
 seekEl.addEventListener('pointerup',function(){seeking=false;});
 playBtn.addEventListener('click',function(ev){ev.stopPropagation();toggle();});
 document.getElementById('loop-btn').addEventListener('click',function(ev){ev.stopPropagation();loop=!loop;ev.currentTarget.setAttribute('aria-pressed',loop?'true':'false');});
-document.getElementById('stop-btn').addEventListener('click',function(ev){ev.stopPropagation();if(WS_VOICE){wsGen++;try{speechSynthesis.cancel();}catch(e){}}audio.pause();playing=false;started=false;idx=0;vt=0;tagIdx=0;try{audio.currentTime=0;}catch(e){}});
+document.getElementById('stop-btn').addEventListener('click',function(ev){ev.stopPropagation();if(WS_VOICE){wsGen++;try{speechSynthesis.cancel();}catch(e){}}try{audio.pause();}catch(e){}playing=false;started=false;holdSync=false;seekTarget=-1;curIdx=0;idx=0;vt=0;tagIdx=0;tickSnap=true;ensureAudio();if(audio.currentTime>0.05){try{audio.currentTime=0;}catch(e){}}});
 
 document.getElementById('speed-btn').addEventListener('click',function(ev){ev.stopPropagation();var rates=[1,1.25,1.5,2,0.75];rate=rates[(rates.indexOf(rate)+1)%rates.length];audio.playbackRate=rate;ev.currentTarget.textContent=rate+'×';if(WS_VOICE&&playing)wsSpeakFrom(sentenceIdx(vt));});
 // 顔タップ: 真ん中=一時停止/再生、上=こまった顔、下=ねむい、左=かなしい、右=うれしい
@@ -333,6 +450,8 @@ face.canvas.addEventListener('click',function(ev){
 var saveMenu=document.getElementById('save-menu'),saveShare=document.getElementById('save-share'),saveLink=document.getElementById('save-link'),saveClose=document.getElementById('save-close'),saveUrl='';
 function audioMime(){var m=/^data:([^;,]+)/.exec(CHUNKS[0]||'');return m?m[1]:'audio/mpeg';}
 function audioName(){var id=String(HID||'').replace(/[^A-Za-z0-9_-]/g,'');var base='muse-voice'+(id?'-'+id:'');return base+(audioMime().indexOf('opus')>=0||audioMime().indexOf('ogg')>=0?'.opus':'.mp3');}
+// 保存は文ごとの音声を順に繋いだ1ファイル（mp3はフレーム連結、
+// opusは文ごとのOggストリームを繋いだ形）
 function audioBlob(){var parts=CHUNKS.map(function(c){var b=atob(c.split(',')[1]||''),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u;});return new Blob(parts,{type:audioMime()});}
 function isPhone(blob){var ua=navigator.userAgent||'';var ios=/iPhone|iPad|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);var coarse=!!(window.matchMedia&&matchMedia('(pointer: coarse)').matches);if(!ios||!coarse||!navigator.canShare)return false;try{var file=new File([blob||audioBlob()],audioName(),{type:audioMime()});return navigator.canShare({files:[file]});}catch(e){return false;}}
 function clearSaveMenu(){saveShare.textContent='ダウンロード';saveLink.textContent='右クリックで保存';saveClose.textContent='閉じる';if(saveUrl){URL.revokeObjectURL(saveUrl);saveUrl='';}saveLink.removeAttribute('href');}
@@ -351,12 +470,13 @@ saveLink.addEventListener('dragstart',function(ev){try{ev.dataTransfer.setData('
 var curSpeaker=CUR_SPEAKER, fixedSpeaker=FIXED_SPEAKER;
 var embeddedSpeaker=WS_VOICE?null:CUR_SPEAKER;
 function saveState(patch){
-  var st={};
-  try{st=window.hatchWidget.getState({})||{};}catch(e){}
   // 話者選択・折りたたみの保存でhistoryIdを進めない。進めると
   // 共有状態のhistoryIdが先回りし、新しいカードが古いカード扱いで
   // 自動再生しなくなることがある。historyIdはdecideだけが書く。
-  try{window.hatchWidget.setState(Object.assign({},st,patch));}catch(e){}
+  // 書き込みは writeState で最新状態へ重ねる（古い読み直しで
+  // playedBy や他の選択を戻さない）。
+  var p=Object.assign({},patch);delete p.historyId;
+  writeState(p);
 }
 // 話者行から下の折りたたみ。既定は折り畳まれた状態で、☰で開く。
 // 開閉は lowerOpen としてカード状態に残す（話者選択や played を
@@ -373,7 +493,7 @@ function saveState(patch){
     foldBtn.setAttribute('aria-label',open?'話者行から下を折りたたむ':'話者行から下を開く');
     foldBtn.title=open?'折りたたむ':'開く';
   }
-  try{var st0=window.hatchWidget.getState({})||{};if(st0.lowerOpen===true)open=true;}catch(e){}
+  try{var st0=mergedState();if(st0.lowerOpen===true)open=true;}catch(e){}
   apply();
   try{window.addEventListener('hatch-widget-state',function(ev){
     if(touched)return;
