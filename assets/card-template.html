@@ -469,15 +469,7 @@
     isPlayingAudio = false;
   }
 
-  function getWebSpeechVoices() {
-    if (!('speechSynthesis' in window)) return [];
-    try {
-      const all = window.speechSynthesis.getVoices() || [];
-      const keep = (v) => /^Irodori\s*\[/i.test(v.name || '') || !/(AivisSpeech|VOICEVOX|COEIROINK|SHAREVOX|Nemo)/i.test(v.name || ''); const ja = all.filter((v) => /^ja/i.test(v.lang || '') && keep(v)); const en = all.filter((v) => keep(v) && /^en[-_](US|GB|AU|CA)/i.test(v.lang || '')); return [...ja, ...en];
-    } catch (_) {
-      return [];
-    }
-  }
+  __WEBSPEECH_VOICES_JS__
 
   function appendWebSpeechGroup(sel) {
     if (!sel) return;

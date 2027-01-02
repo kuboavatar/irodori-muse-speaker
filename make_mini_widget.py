@@ -44,7 +44,7 @@ def main():
             elif isinstance(state.get("speakerId"), int) and sp == state["speakerId"]:
                 raise SystemExit(f"キャッシュ不足: speaker{sp} chunk「{c[:30]}…」先に生成して")
     voice_name = str(state.get("museVoiceName") or "").strip()
-    template = TEMPLATE.read_text(encoding="utf-8")
+    template = TEMPLATE.read_text(encoding="utf-8").replace("__WEBSPEECH_VOICES_JS__", (ROOT / "assets/webspeech-voices.js").read_text(encoding="utf-8"))
     import vv_shelves
     _vv = vv_shelves.styles()
     if _vv:

@@ -221,6 +221,7 @@ def main():
     face_js = (ROOT / "face.js").read_text(encoding="utf-8")
     html = ((ROOT / "card_template.html").read_text(encoding="utf-8")
             .replace("__FACE_JS__", face_js)
+            .replace("__WEBSPEECH_VOICES_JS__", (NORMAL / "assets/webspeech-voices.js").read_text(encoding="utf-8"))
             .replace("__CHUNKS__", chunks_json)
             .replace("__PEAKS__", json.dumps(peaks))
             .replace("__PLAYLIST__", json_for_script(playlist))
