@@ -67,7 +67,7 @@ def main():
         try:
             subprocess.run([BIN, "say", MODEL, "--text", chunk,
                             "--voice", str(VOICE_DIR / VOICES[selected]),
-                            "--steps", "14", "--seed", "7",
+                            "--steps", "14", "--seed", "7", "--threads", "1",
                             "--instructions", "自然で優しい丁寧な会話トーン。明瞭な発音で穏やかに話す。",
                             "-o", str(tmp)], check=True, capture_output=True, env=env)
             tmp.replace(path)
