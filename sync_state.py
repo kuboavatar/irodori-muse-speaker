@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent
 from precache import load_state, state_path
 state = load_state()
 incoming = json.loads(sys.argv[1]) if len(sys.argv) > 1 else {}
-for k in ("auto", "mode", "speakerId", "speed", "gapMs", "fixedSpeaker", "skin"):
+for k in ("auto", "mode", "speakerId", "speed", "gapMs", "fixedSpeaker", "skin", "subtitleOn"):
     if k in incoming:
         state[k] = incoming[k]
 state["updated"] = datetime.now(timezone(timedelta(hours=9))).isoformat(timespec="seconds")

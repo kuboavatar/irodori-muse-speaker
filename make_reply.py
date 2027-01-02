@@ -69,7 +69,7 @@ def main():
               "状態の上書きを捨て、最後の同期状態で生成します",
               file=sys.stderr)
         _incoming = {}
-    for _k in ("auto", "mode", "speakerId", "speed", "gapMs", "fixedSpeaker", "skin"):
+    for _k in ("auto", "mode", "speakerId", "speed", "gapMs", "fixedSpeaker", "skin", "subtitleOn"):
         if _k in _incoming:
             state[_k] = _incoming[_k]
     STATE_P.write_text(json.dumps(state, ensure_ascii=False, indent=1))
