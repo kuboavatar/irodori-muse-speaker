@@ -709,10 +709,7 @@ function saveState(patch){
   if(sendBtn)sendBtn.addEventListener('click',function(ev){
     ev.stopPropagation(); if(!heardFinal)return;
     saveState({heardText:heardFinal,heardSendAt:Date.now()});
-    sendBtn.textContent='送信中';
-    fetch('https://kuboavatar.com/voice/heard',{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify({heardText:heardFinal,historyId:HID})})
-      .then(function(){sendBtn.textContent='送信した';})
-      .catch(function(){sendBtn.textContent='送信失敗';});
+    sendBtn.textContent='残した';
   });
   if(copyBtn)copyBtn.addEventListener('click',function(ev){
     ev.stopPropagation();

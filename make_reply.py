@@ -69,7 +69,7 @@ def main():
               "状態の上書きを捨て、最後の同期状態で生成します",
               file=sys.stderr)
         _incoming = {}
-    for _k in ("auto", "mode", "speakerId", "speed", "gapMs", "fixedSpeaker", "skin", "subtitleOn"):
+    for _k in ("auto", "mode", "speakerId", "speed", "gapMs", "fixedSpeaker", "skin", "subtitleOn", "faceName", "emoticonOn"):
         if _k in _incoming:
             state[_k] = _incoming[_k]
     STATE_P.write_text(json.dumps(state, ensure_ascii=False, indent=1))
@@ -78,7 +78,11 @@ def main():
     # スタックチャンプラグ: 明示指定（MINI_PANEL_STACKCHAN=1）のときだけ。
     # 🎨巡回・状態には乗せない。失敗時はプラグ側が通常カードに落とす。
     if os.environ.get("MINI_PANEL_STACKCHAN") == "1":
-        sp = speakers[0] if speakers else selected
+        fixed = state.get("fixedSpeaker")
+        if isinstance(fixed, str) and fixed.startswith("ws:"):
+            sp = fixed
+        else:
+            sp = speakers[0] if speakers else selected
         subprocess.run(["python3", "plug/stackchan/entry.py", "--text-file", reply,
                         "--speaker", str(sp), "--out", out, "--history-id", hid],
                        cwd=ROOT, check=True)

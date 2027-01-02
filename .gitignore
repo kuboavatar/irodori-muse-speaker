@@ -16,3 +16,4 @@ models/*
 .venv
 vv-speakers.json
 vv-mapping.json
+*.playlist.json
