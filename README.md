@@ -84,6 +84,22 @@ VOICEVOX 互換 API のエンジンや同梱の受け口が動いていれば、
   - **PC**: 「右クリックで保存」を右クリックして保存（ドラッグ＆ドロップにも対応）
 - ※ 端末の声（WebSpeech）は音声ファイルの実体がないため保存できません。
 
+## Chromeで自動再生しないとき
+
+PCのChromeでは、ブラウザの自動再生制限でカードが自動で喋らないことがあります（FirefoxやiPhoneでは喋るのにChromeだけ喋らない、という形です）。Chromeの通常の設定には自動再生を許可するスイッチがありません。音声の許可リスト（`chrome://settings/content/sound`）へ入れても自動再生の許可にはなりません。
+
+Windowsでは、管理者として開いたPowerShellで、自動再生の許可リスト（AutoplayAllowlist）へMuseのサイトを入れると自動再生できるようになります（2027-01-02に実機で確認）。
+
+```powershell
+New-Item -Path 'HKLM:\Software\Policies\Google\Chrome\AutoplayAllowlist' -Force | Out-Null
+Set-ItemProperty -Path 'HKLM:\Software\Policies\Google\Chrome\AutoplayAllowlist' -Name '1' -Value 'https://muse.ai' -Type String
+Set-ItemProperty -Path 'HKLM:\Software\Policies\Google\Chrome\AutoplayAllowlist' -Name '2' -Value '[*.]muse.ai' -Type String
+```
+
+入れたらChromeを完全に閉じて開き直してください。`chrome://policy` を開き、`AutoplayAllowlist` の右側が「未設定」でなくなっていれば入っています。なお `HKCU:` 配下へ入れようとするとアクセスが拒否されることがあります。その場合は上記のとおり管理者PowerShellで `HKLM:` 配下へ入れてください。
+
+Edgeでは設定画面で許可できます。アドレスバーに `edge://settings/content/mediaAutoplay` と入れて開き、上の「サイト上でオーディオとビデオを自動再生するかどうかを制御します」は「制限」のままにして、下の「カスタマイズされた動作」の「許可」にある「サイトの追加」で `https://muse.ai` を追加してください。ページを更新すると自動再生できるようになります（2027-01-02に実機で確認）。
+
 ## Ultra mini Player（一番軽いプレイヤーの形）
 
 ![Ultra mini Player](assets/ultra-mini-player.png)
