@@ -208,11 +208,13 @@ def main():
         last_p = NORMAL / f"last-history-{chat}.txt"
         last = last_p.read_text().strip() if last_p.exists() else ""
         if not last or str(incoming.get("historyId") or "") == last:
-            for k in ("speakerId", "fixedSpeaker", "emoticonOn", "faceName"):
+            for k in ("speakerId", "fixedSpeaker", "emoticonOn", "faceName", "subtitleOn"):
                 if k in incoming: state[k] = incoming[k]
     fixed = state.get("fixedSpeaker")
     face_name = state.get("faceName") if state.get("faceName") in ("simple","dog","deal-with-it") else a.face
     emoticon_on = state.get("emoticonOn") is not False
+    # 字幕オンオフは話者と関係なしの全体設定。状態から引き継ぐ
+    subtitle_on = state.get("subtitleOn") is not False
     cur_speaker = a.speaker if ws_voice else speaker_id
     if fixed is not None and str(fixed) != str(cur_speaker):
         fixed = None
@@ -228,6 +230,7 @@ def main():
             .replace("__HID__", json_for_script(a.history_id))
             .replace("__FACE__", json_for_script(face_name))
             .replace("__EMOTICON_ON__", json_for_script(emoticon_on))
+            .replace("__SUBTITLE_ON__", json_for_script(subtitle_on))
             .replace("__WS_VOICE__", json_for_script(ws_voice))
             .replace("__SPEAKERS__", json_for_script(speakers))
             .replace("__CUR_SPEAKER__", json_for_script(cur_speaker))

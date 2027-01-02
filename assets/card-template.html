@@ -495,9 +495,9 @@
       opt.value = `ws:${v.name}`;
       const isJa = /^ja/i.test(v.lang || '');
       const tag = v.localService ? '端末' : 'Online';
-      opt.textContent = isJa
+      opt.textContent = '🟢' + (isJa
         ? `🇯🇵 ${v.name} (日本語・${tag})`
-        : `🇺🇸 ${v.name} (英語専用・${tag})`;
+        : `🇺🇸 ${v.name} (英語専用・${tag})`);
       if (webSpeechVoice && webSpeechVoice === v.name) opt.selected = true;
       og.appendChild(opt);
     }
@@ -689,7 +689,7 @@
           const opt = document.createElement('option');
           opt.value = String(st.id);
           if (st.disabled) { continue; }
-          opt.textContent = `${(window.__mpCache && ((window.__mpData&&window.__mpData.full&&window.__mpData.full.chunks)||[]).every(function(t){return (window.__mpCache[String(st.id)]||{})[t];})) ? '' : '❌'}${st.speaker_name}・${st.style_name}`;
+          opt.textContent = `${(window.__mpCache && ((window.__mpData&&window.__mpData.full&&window.__mpData.full.chunks)||[]).every(function(t){return (window.__mpCache[String(st.id)]||{})[t];})) ? '🟢' : ''}${st.speaker_name}・${st.style_name}`;
           if (!webSpeechVoice && st.id === speakerId) opt.selected = true;
           og.appendChild(opt);
         }
