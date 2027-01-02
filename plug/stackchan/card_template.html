@@ -34,9 +34,21 @@
 .face-btn{margin-left:auto;border:1px solid #e3e6ec;background:#fff;border-radius:999px;font-size:11px;line-height:1;cursor:pointer;padding:5px 9px;color:#6b7280}
 /* 再生バーの下の段（話者行から下）をまとめて折りたたむ。
    既定は折り畳まれた状態で、☰で開く。開閉ボタンだけが常に見える */
-.fold-row{display:flex;justify-content:flex-end;padding:2px 4px 0}
+.fold-row{display:flex;justify-content:space-between;align-items:center;padding:2px 4px 0}
 .fold-btn{border:none;background:transparent;font-size:20px;line-height:1;cursor:pointer;padding:0;color:#b6bcc6;min-width:44px;min-height:32px;display:flex;align-items:center;justify-content:center}
 .fold-btn.on{color:#374151}
+/* マイクは☰と同じ囲いなしの絵文字だけ。折りたたみの外（左）に
+   置いて、話者行を閉じたままでも押せる。認識中は濃くして点滅させる
+   （赤くはしない）。認識文は字幕の場所に出し、下にも全文と
+   コピーボタンを出す（字幕オフでも認識の表示は消さない） */
+.mic-btn{border:none;background:transparent;font-size:20px;line-height:1;cursor:pointer;padding:0;min-width:44px;min-height:32px;display:flex;align-items:center;justify-content:center;opacity:.55;filter:grayscale(.6)}
+.mic-btn.listening{opacity:1;filter:none;animation:mic-pulse 1s ease-in-out infinite}
+@keyframes mic-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.18)}}
+.heard-row{display:flex;align-items:flex-start;gap:8px;padding:2px 4px 0}
+.heard-row[hidden]{display:none}
+.heard-text{flex:1 1 auto;min-width:0;font-size:13px;color:#374151;word-break:break-all;-webkit-user-select:text;user-select:text}
+.heard-copy{flex:0 0 auto;margin-left:0}
+.wrap.heard-mode .ticker span{visibility:visible}
 .lower{display:block}
 .lower.closed{display:none}
 /* システムボイスは音の返しがなく吹き出し・シークが合わないため、
@@ -61,7 +73,8 @@
 <a class="save-action" id="save-link" download="muse-voice.mp3" draggable="true">右クリックで保存</a>
 <button class="save-action save-close" id="save-close" type="button">閉じる</button>
 </div></div>
-<div class="fold-row"><button class="fold-btn" id="fold-btn" type="button" aria-label="話者行から下を開く" aria-expanded="false" aria-controls="lower" title="開く">☰</button></div>
+<div class="fold-row"><button class="mic-btn" id="mic-btn" type="button" aria-label="マイクで話す" aria-pressed="false" title="マイクで話す">🎤</button><button class="fold-btn" id="fold-btn" type="button" aria-label="話者行から下を開く" aria-expanded="false" aria-controls="lower" title="開く">☰</button></div>
+<div class="heard-row" id="heard-row" hidden><span class="heard-text" id="heard-text"></span><button class="face-btn heard-copy" id="heard-copy" type="button" aria-label="認識文をコピー" title="認識文をコピー">コピー</button></div>
 <div class="lower closed" id="lower">
 <div class="sp-row"><select id="sp-sel" title="話者・スタイル切替" aria-label="話者・スタイル切替"></select><button class="lock-btn" id="lock-btn" type="button" title="🔓" aria-label="話者をロック" aria-pressed="false"><span class="lock-emoji">🔓</span></button></div>
 <div class="sp-note">システムボイスは吹き出しなしでその場で切り替わります。その他の話者は次回生成からです</div>
@@ -138,12 +151,17 @@ var timeEl=document.getElementById('time'),seekBarEl=document.getElementById('se
 // 状態に残し、次のカードにも引き継ぐ（生成時に焼き込まれる初期値
 // ＋状態の到着で追従）。
 var WS_TICKER_MSG='WebSpeechでは吹き出し字幕は表示されません';
+// マイク認識の表示。認識中・認識文は字幕の場所に上書きで出す
+// （heardOverride が空でない間だけ）。再生を始めたら字幕に戻す。
+// 全文は下の heard-row にも出し、そちらでコピーできる。
+var heardOverride='';
 var subtitleOn=__SUBTITLE_ON__, subtitleTouched=false;
 try{var stSub0=mergedState();if(typeof stSub0.subtitleOn==='boolean')subtitleOn=stSub0.subtitleOn;}catch(e){}
 var tickW=0, tickX=null, tickSnap=true;
 function measure(){tickW=tick.scrollWidth;}
 function syncTickerText(){
-  tick.textContent=WS_VOICE?(WS_TICKER_MSG+'　'+WS_TICKER_MSG+'　')
+  tick.textContent=heardOverride?('🎤 '+heardOverride)
+    :WS_VOICE?(WS_TICKER_MSG+'　'+WS_TICKER_MSG+'　')
     :(SENTENCES.length?SENTENCES.join(' '):TEXT.replace(/\s+/g,' '));
   measure();tickSnap=true;
 }
@@ -250,7 +268,10 @@ function draw(now){
   // あわせて表示位置そのものに速度の上限を付け、表示時計vtが音の
   // 現在位置へ寄せ直されて跳んでも、字幕は滑らかに追い付く形にする。
   // シーク・停止・先頭再生など意図した移動では tickSnap で即座に合わせる。
-  if(WS_VOICE){
+  if(heardOverride){
+    // 認識の表示は左寄せで止める（全文は下の heard-row に出る）
+    tickX=8;tickSnap=false;
+  }else if(WS_VOICE){
     // wsの字幕場所は案内文をずっとループで流す（再生中かどうかは
     // 関係なし）。文面は同じものを2つ繋いであるので、半分ぶんで
     // 折り返すと継ぎ目なく回る。速さは約60px/秒。
@@ -467,6 +488,9 @@ function attachEl(el){
 }
 attachEl(audio);
 function toggle(){
+  // 再生・一時停止を触ったら字幕の場所は通常の字幕に戻す
+  // （認識文の全文とコピーは下に残る）
+  if(heardOverride){heardOverride='';document.getElementById('wrap').classList.remove('heard-mode');syncTickerText();}
   if(WS_VOICE){
     if(playing){try{speechSynthesis.pause();}catch(e){}playing=false;}
     else if(started&&vt<total){try{speechSynthesis.resume();}catch(e){}playing=true;lastNow=performance.now();if(wsAnchorAt)wsAnchorAt=performance.now()-Math.max(0,vt-wsAnchorVt)/rate*1000;}
@@ -658,6 +682,102 @@ function saveState(patch){
     fixedSpeaker=(fixedSpeaker!=null)?null:curSpeaker;
     saveState({speakerId:curSpeaker,fixedSpeaker:fixedSpeaker});
     syncLock();
+  });
+})();
+// マイク入力: 🎤を押すと端末の音声認識（ja-JP）で聞き取り、
+// 認識中・認識文を字幕の場所に出す。確定した認識文は heardText
+// として状態ブリッジへ書く（saveState の knownState 重ね書きに
+// 乗るので、話者・ロック・字幕・played 等は戻らない）。
+// VM側は次のターンの直前カード状態読みで heardText を読める。
+// 全文は下にも出し、コピーボタンで貼り付け用にも取れる。
+// 認識が使えない環境ではその旨を字幕の場所に出すだけにする。
+(function(){
+  var micBtn=document.getElementById('mic-btn');
+  var heardRow=document.getElementById('heard-row');
+  var heardTextEl=document.getElementById('heard-text');
+  var copyBtn=document.getElementById('heard-copy');
+  if(!micBtn||!heardRow||!heardTextEl)return;
+  var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  var recog=null,listening=false,finalText='',heardFinal='';
+  function showHeard(msg){
+    heardOverride=msg;
+    document.getElementById('wrap').classList.add('heard-mode');
+    syncTickerText();
+  }
+  function setListening(on){
+    listening=on;
+    micBtn.classList.toggle('listening',on);
+    micBtn.setAttribute('aria-pressed',on?'true':'false');
+    micBtn.title=on?'聞いてる…もう一度押すと止まる':'マイクで話す';
+  }
+  function finishHeard(text){
+    heardFinal=text;
+    heardTextEl.textContent=text;
+    heardRow.hidden=false;
+    if(copyBtn)copyBtn.textContent='コピー';
+    showHeard(text);
+    // 確定文だけ状態へ残す（途中経過は書かない）
+    saveState({heardText:text});
+  }
+  if(copyBtn)copyBtn.addEventListener('click',function(ev){
+    ev.stopPropagation();
+    if(!heardFinal)return;
+    function done(ok){copyBtn.textContent=ok?'コピーした':'コピー失敗';
+      setTimeout(function(){copyBtn.textContent='コピー';},1600);}
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(heardFinal).then(function(){done(true);},
+        function(){done(false);});
+    }else{
+      // clipboard API が無い環境向けの控え（選択してコピー）
+      try{
+        var ta=document.createElement('textarea');
+        ta.value=heardFinal;ta.style.position='fixed';ta.style.opacity='0';
+        document.body.appendChild(ta);ta.select();
+        var ok=document.execCommand('copy');
+        document.body.removeChild(ta);done(!!ok);
+      }catch(e){done(false);}
+    }
+  });
+  micBtn.addEventListener('click',function(ev){
+    ev.stopPropagation();
+    if(listening){try{recog&&recog.stop();}catch(e){}return;}
+    if(!SR){showHeard('音声認識が使えない環境だよ');return;}
+    // 自分の声を拾わないよう、再生は両系統とも止めてから聞く
+    stopPlayback();started=false;
+    finalText='';
+    try{
+      recog=new SR();
+      recog.lang='ja-JP';
+      recog.interimResults=true;
+      recog.maxAlternatives=1;
+      recog.onstart=function(){setListening(true);showHeard('聞いてる…話してね');};
+      recog.onresult=function(ev){
+        var interim='';
+        for(var i=ev.resultIndex;i<ev.results.length;i++){
+          var t=ev.results[i][0].transcript;
+          if(ev.results[i].isFinal)finalText+=t;else interim+=t;
+        }
+        var shown=(finalText+interim).trim();
+        if(shown)showHeard(shown);
+      };
+      recog.onerror=function(ev){
+        setListening(false);
+        var err=(ev&&ev.error)||'error';
+        if(err==='aborted')return;
+        showHeard(err==='not-allowed'||err==='service-not-allowed'
+          ?'マイクの許可が要るよ':'聞き取れなかった（'+err+'）');
+      };
+      recog.onend=function(){
+        setListening(false);
+        var text=finalText.trim();
+        if(text)finishHeard(text);
+        else if(heardOverride==='聞いてる…話してね')showHeard('聞き取れなかったよ');
+      };
+      recog.start();
+    }catch(e){
+      setListening(false);
+      showHeard('音声認識を始められなかったよ');
+    }
   });
 })();
 })();
